@@ -327,7 +327,7 @@ struct RecordPanel: View {
                     }
                     .padding(.horizontal, 7).frame(height: 27)
                 }
-                .buttonStyle(ControlStyle(base: .bright)).disabled(studio.voice.processing)
+                .buttonStyle(ControlStyle(base: .bright)).disabled(studio.voice.isWorking)
                 .help("Keep the previous sung performance as a separate audio track")
             }
             AudioImport(studio: studio, dismiss: dismiss)

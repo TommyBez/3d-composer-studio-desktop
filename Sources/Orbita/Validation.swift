@@ -463,6 +463,18 @@
             for n in 0..<8 {
                 studio.editTrack(vocal.id, "level", group: "trim") { $0.level = 0.63 + Double(n) * 0.02 }
             }
+            guard studio.publisher.preparing else {
+                throw StudioError.message("The vocal effect was not rendered.")
+            }
+            let position = studio.monitor.position
+            studio.voice.open(.melody)
+            studio.voice.receive(.sound([Float](repeating: 0, count: 960), host: nil))
+            guard studio.voice.captureMode == nil, !studio.transportActive, studio.monitor.position == position
+            else {
+                throw StudioError.message("A refused take changed the transport.")
+            }
+            guard studio.notice?.error == true else { throw StudioError.message("A refused take gave no reason.") }
+            studio.notice = nil
             for _ in 0..<200 where studio.publisher.preparing { try await Task.sleep(for: .milliseconds(40)) }
             guard !studio.publisher.preparing else { throw StudioError.message("The vocal effect never finished.") }
             studio.play()

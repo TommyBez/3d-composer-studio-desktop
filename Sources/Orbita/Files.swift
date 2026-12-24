@@ -35,11 +35,10 @@ extension Studio {
         commitHeldNotes()
         return true
     }
-    private func confirmUnsavedChanges() -> Bool {
+    private func confirmUnsavedChanges(before step: String, _ detail: String) -> Bool {
         guard dirty && environment.asksBeforeDiscarding else { return true }
         let answer = ask(
-            "Save “\(song.title)” before switching projects?",
-            "Switching projects replaces the automatic recovery copy.", style: .informational,
+            "Save “\(song.title)” before \(step)?", detail, style: .informational,
             buttons: ["Save", "Cancel", "Discard Changes"])
         switch answer {
         case .alertFirstButtonReturn: return save()
@@ -56,7 +55,10 @@ extension Studio {
                 proceed: "Quit")
         else { return false }
         recovery.cancel()
-        if recovery.blocked { return confirmUnsavedChanges() }
+        if recovery.blocked {
+            return confirmUnsavedChanges(
+                before: "quitting", "Automatic recovery is unavailable, so unsaved changes will be lost.")
+        }
         do { try recovery.flush(Project(song, recoveryModified: dirty)) } catch {
             if !dirty { return true }
             let answer = ask(
@@ -74,7 +76,9 @@ extension Studio {
         settle(
             unfinished: voice.isRecording || voice.isWorking, "Switch projects while work is in progress?",
             "This cancels the pending recording or command. You can save completed edits before switching.",
-            proceed: "Switch Projects") && confirmUnsavedChanges()
+            proceed: "Switch Projects")
+            && confirmUnsavedChanges(
+                before: "switching projects", "Switching projects replaces the automatic recovery copy.")
     }
     func choose(_ session: Session) {
         guard canReplace() else { return }

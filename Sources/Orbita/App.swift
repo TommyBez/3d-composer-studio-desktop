@@ -221,7 +221,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(edit, .addTrack, .harmony, .duplicateTrack)
         edit.addItem(.separator())
         add(edit, .composer)
-        add(menu("Transport"), .play, .stop, .metronome, .loop, .tapTempo, .voice, .handsFree, .recordPanel)
+        add(menu("Transport"), .play, .stop, .metronome, .loop, .tapTempo, .voice, .handsFree, .record)
         let view = menu("View")
         add(
             view, .tracks, .inspector, .arrangement, .pianoRoll, .mixer, .editor, .expandEditor, .closePanels,

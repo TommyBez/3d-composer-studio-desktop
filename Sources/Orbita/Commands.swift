@@ -130,10 +130,9 @@ struct Command {
     static let handsFree = Command(["⇧V"], "Hands-Free Commands", guide: "Hands-free") {
         $0.voice.listen(.command, handsFree: true)
     }
-    static let record = Command(["R"], "Record", tip: "Record a part", guide: "Record") {
+    static let record = Command(["R"], "Record…", tip: "Record a part", guide: "Record") {
         if !$0.stopRecording() { $0.layout.panel = .record }
     }
-    static let recordPanel = Command(record.shortcuts, "Record…") { $0.layout.panel = .record }
 
     // MARK: View
     static let tracks = Command(["T", "⌘0"], "Toggle Tracks", tip: "Tracks") { $0.layout.tracksHidden.toggle() }

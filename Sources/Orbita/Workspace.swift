@@ -129,7 +129,7 @@ struct Feedback: View {
             }
             .font(.ui(12, .medium)).padding(.horizontal, 13).frame(height: 34)
             .plate(.well.opacity(0.96), radius: 14)
-        } else if studio.publisher.preparing || studio.loadingInstruments {
+        } else if studio.publisher.preparing || studio.loadingInstruments, studio.notice?.error != true {
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
                 Text(studio.publisher.preparing ? "Rendering vocals…" : "Loading instruments…")

@@ -49,6 +49,9 @@ final class VoiceSession {
     var isCountingIn: Bool { take?.isCountingIn == true }
     var isWorking: Bool { composing || processing }
     var isActive: Bool { capture != nil || isWorking }
+    /// A take starts playback, which has to wait for the vocals unless it is already running.
+    private var isWaitingForVocals: Bool { studio.publisher.preparing && !studio.playing }
+    private static let vocalsNotReady = "Recording did not start because vocals were rendering. Try again."
 
     // MARK: Capture
 
@@ -63,6 +66,10 @@ final class VoiceSession {
         guard studio.environment.usesInputs, !isWorking, !studio.loadingProject else { return }
         if mode != .command && !studio.engineReady {
             studio.show("Preparing instruments…")
+            return
+        }
+        if mode != .command && isWaitingForVocals {
+            studio.show(Self.vocalsNotReady, error: true)
             return
         }
         if mode == .command {
@@ -117,6 +124,11 @@ final class VoiceSession {
     }
     private func record(_ samples: [Float], host: Double?, in take: TakeCapture) {
         if !take.started {
+            // An edit can start a render while the microphone opens.
+            guard !isWaitingForVocals else {
+                fail(Self.vocalsNotReady)
+                return
+            }
             // Loop and click must be on before the seek and before playback starts.
             let score = studio.song
             take.start(score, on: studio.selected)
@@ -195,7 +207,7 @@ final class VoiceSession {
         }
     }
     func recover() {
-        guard let dry = lastTake, !processing, !isRecording else { return }
+        guard let dry = lastTake, !isWorking, !isRecording else { return }
         process {
             try await self.studio.accept(
                 IncomingTake(samples: dry.samples, mode: .vocal, target: nil, expand: true, tempo: dry.bpm))
