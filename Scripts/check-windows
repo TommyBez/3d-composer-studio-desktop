@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ ! -x .build/inspection/release/Orbita || ! -x .build/release/StudioLab ]]; then
+    echo "Build the test tools first with make checks." >&2; exit 64
+fi
+# Run the driver inside a temporary signed app against the distributed
+# resources, under its own ID and without registering any document types.
+# No network, microphone, system audio recording or external MIDI.
+source_app=dist/Orbita.app
+codesign --verify --deep --strict "$source_app"
+python3 Scripts/check_bundle.py "$source_app"
+stage=$(mktemp -d .build/inspection/runtime.XXXXXX)
+clean_runtime() {
+    python3 -c 'from pathlib import Path; import shutil,sys; p=Path(sys.argv[1]); assert p.parent==Path(".build/inspection") and p.name.startswith("runtime.") and not p.is_symlink(); shutil.rmtree(p)' "$stage"
+}
+trap clean_runtime EXIT
+contents="$stage/Orbita.app/Contents"
+mkdir -p "$contents/MacOS"
+cp -R "$source_app/Contents/Resources" "$contents/"
+cp "$source_app/Contents/Info.plist" "$contents/"
+plutil -replace CFBundleIdentifier -string studio.orbita.verification "$contents/Info.plist"
+plutil -remove CFBundleDocumentTypes "$contents/Info.plist"
+plutil -remove UTExportedTypeDeclarations "$contents/Info.plist"
+exe="$contents/MacOS/Orbita"
+xcrun strip -S -x -no_code_signature_warning -o "$exe" .build/inspection/release/Orbita
+codesign --force --sign - --timestamp=none "$stage/Orbita.app"
+codesign --verify --deep --strict "$stage/Orbita.app"
+case "${1:-}" in
+    --present) "$exe" --inspect-ui --profile --present; exit 0 ;;
+    --profile) "$exe" --inspect-ui --profile; exit 0 ;;
+esac
+.build/release/StudioLab voice > .build/lab-voice.log
+for suite in controls audio-check input-check windows profile; do
+    case "$suite" in
+      controls) args=(--inspect-ui --validate) ;;
+      windows) args=(--inspect-ui) ;;
+      *) args=(--inspect-ui "--$suite") ;;
+    esac
+    log=".build/check-$suite.log"
+    if ! "$exe" "${args[@]}" >"$log" 2>&1; then
+        tail -n 16 "$log" >&2
+        exit 1
+    fi
+    echo "$suite passed"
+    tail -n 2 "$log"
+done

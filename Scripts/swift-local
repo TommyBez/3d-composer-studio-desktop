@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/modules"
+fingerprint=$(Scripts/prepare-models)
+printf '%s\n' "$fingerprint" > .build/Models/active
+cmd=$1
+shift
+exec swift "$cmd" --disable-sandbox --cache-path .build/swift-cache --config-path .build/swift-config --security-path .build/swift-security "$@"

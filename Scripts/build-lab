@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+Scripts/engine
+Scripts/swift-local build -c release
+engine=$(shasum -a 256 Engine/target/release/liborbita_audio.a | awk '{print $1}')
+for lab in StudioLab StageLab; do
+    if [[ "$(".build/release/$lab" engine)" != "$engine" ]]; then
+        echo "Engine digest mismatch for $lab" >&2
+        exit 1
+    fi
+done

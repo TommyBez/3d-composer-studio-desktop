@@ -1,0 +1,76 @@
+{
+  "requests": [
+    [
+      "fx",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Can you change it to more like an organ sound with a Leslie and a kind of phaser on it? Keep the notes exactly."
+    ],
+    [
+      "harmony",
+      "bpm 100 meter 4/4 chords Am F C G\nEmpty score.",
+      "Accordi un po’ disco, 122 bpm. Re minore settima per due battute, poi Fa maggiore settima, poi Sol maggiore. Suonali solo con un synth."
+    ],
+    [
+      "mix",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Abbassa il livello del basso di undici punti e spostalo al centro. Togli solo il synth per un attimo."
+    ],
+    [
+      "record",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "I want to put in a lead line. I'll sing it to you."
+    ],
+    [
+      "silence",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Oh man that’s sick, can you believe it?"
+    ],
+    [
+      "rhythm",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Aggiungi una drum machine, cassa sui quattro quarti, clap sul due e sul quattro, charleston aperto solo sui levare. Nient'altro."
+    ],
+    [
+      "spot",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Cambia solo la terza battuta del basso: metti due Fa2 di una semiminima esattamente sul primo e terzo movimento."
+    ],
+    [
+      "song",
+      "bpm 100 meter 4/4 chords Am F C G\nEmpty score.",
+      "Scrivi otto battute originali in 3/4, 97 bpm. Un tema sospeso con vibrafono, contrabbasso e clarinetto. Tema al clarinetto dalla terza battuta, in settima riprende variato. Sviluppa le parti con dinamiche, pause e armonie estese. Senza batteria."
+    ],
+    [
+      "add",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "I want a sparkling arpeggio with irregular accents, always above the other parts. Give it a different turn at the end of bar four. Add a little tambourine too."
+    ],
+    [
+      "shift",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.\ntrack v vocal preset=natural",
+      "Trasforma il cantato registrato in una voce più femminile, lascia stare il resto."
+    ]
+  ],
+  "advanced": [
+    [
+      "odd",
+      "bpm 100 meter 4/4 chords Am F C G\nEmpty score.",
+      "Compose a completely original eight-bar miniature at 116 bpm in 7/8 (2+2+3). Nylon guitar in every bar, a pizzicato double bass, and a flute entering in bar 3. Three short notes rising by a minor third and a tone are the hook. Bring that EXACT motif back a perfect fourth higher in bar 7. Make bar 5 completely silent apart from the bass. No percussion, no preset."
+    ],
+    [
+      "exact",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.\ntrack c live level=74 pan=50\npart c 0:36:1@100 2:42:1@51 4:38:1@95 6:42:1@62 8:36:1@100 10:42:1@57 12:38:1@93 14:42:1@67\nLast subject c.",
+      "Solo nella seconda e nella quarta battuta sostituisci i colpi di rullante sul quattro con un flam, due colpi della stessa nota distanti esattamente un trentaduesimo, il primo appena prima del quarto movimento ed a velocità 34. Gli altri colpi e le loro dinamiche rimangono identici. Non cambiare altro."
+    ],
+    [
+      "duet",
+      "bpm 100 meter 4/4 chords Am F C G\nEmpty score.",
+      "Compose 8 bars at 88 bpm in 4/4. Only felt grand piano (use piano) and cello. Key F minor, dreamlike, with a surprising borrowed chord and a turnaround leading back to the start. Give the piano a clear two-bar melodic question, answer it with cello, let the two overlap from bar 5, in contrary motion, with the cello above the piano at the very end. Let us hear real dynamic arcs and inner voices. No preset."
+    ],
+    [
+      "context",
+      "bpm 122 meter 4/4 chords Dm7 Dm7 Fmaj7 G\ntrack a synth level=63 reverb=12 pan=50\npart a 0:*:14@81\ntrack b electric level=81 pan=50\npart b 0:R:3@95 6:R:2@82 10:R:4@96\nSelected b. Last subject a.",
+      "Tieni gli accordi e aggiungi un groove di batteria acustica per tutte le battute con le ghost notes nel rullante, varia il quarto giro con un fill sui tom e metti il charleston su tutti i levare tranne quello finale. Non cambiare le altre tracce."
+    ]
+  ]
+}

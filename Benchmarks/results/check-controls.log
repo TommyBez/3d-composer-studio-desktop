@@ -1,0 +1,31 @@
+Passed Play during startup, cancel, project switch and seek
+Engine 98de81632e5005855285f26e3cf6248d6a46932f409970a310a3f5a974ebeaf5
+Orbita Night Drive bank 557 frame {{91, 1117}, {1440, 900}}
+Captured Stage 1440 900 live frames 18
+Passed Select a drum on the stage without opening a panel
+Passed Open a part by double-clicking its geometry
+Passed Open tracks alone
+Passed Open arrangement
+Passed Open inspector
+Passed Close inspector
+Passed Play
+Passed Stop + rewind
+Passed Loop off
+Passed Mute electric piano
+Passed Select bass
+Passed Select drums
+Passed Set bass level
+Passed Drag bass fader
+Passed Mute bass
+Passed Set guitar level
+Passed Mixer
+Passed Piano roll
+Captured Notes 1440 900 live frames 125
+Passed Insert a note
+Passed Move a note in time and pitch
+Passed Undo drag as one edit
+Passed Redo drag
+Passed Focus composer
+Passed Enter Italian in the composer
+Passed Escape closes panels
+Captured Controls 1440 900 live frames 176

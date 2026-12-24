@@ -1,0 +1,42 @@
+ORBITA  /  THIRD-PARTY CREDITS
+
+INSTRUMENTS
+
+Orbita contains selected CC0 1.0 samples. The regions have been selected, decoded,
+trimmed, tuned, leveled, looped where applicable, resampled and repacked as FLAC.
+The original recordings belong to their respective contributors. See CC0.txt
+and VSCO.txt for the legal text.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Meta Open Sound by Meta and contributors
+Piano, nylon and steel guitar, electric bass (finger and pick)
+https://github.com/facebookincubator/Meta-open-sound/tree/a35af6ccc89efbb119778d41d12db03ecafb3889
+
+Karoryfer Samples, Big Rusty Drums
+Acoustic drum kit
+https://github.com/sfzinstruments/karoryfer.big-rusty-drums/tree/f07ce00df34a46b6b08375be56fe116cf15782bc
+
+Versilian Studios Chamber Orchestra 2, Community Edition
+Sam Gossner, Versilian Studios and contributors
+Bowed and plucked orchestral strings, harp, woodwinds, French horn, trumpet
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+
+Versilian Community Sample Library by Sam Gossner and contributors
+Tenor saxophone, vibraphone, tambourine and shaker
+https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e
+
+VOICE PROCESSING
+
+WORLD by Masanori Morise and contributors. See WORLD.txt for the license,
+copyright and disclaimer covering the included parts of the WORLD vocoder.
+https://github.com/mmorise/World/tree/c794856b537758a3d300757db2e5e31685a822c2
+
+SwiftF0 by Lars Nieradzik, version 0.3.0. MIT license in SwiftF0.txt.
+Converted to Core ML, with native Accelerate analysis and pitch decoding.
+https://github.com/lars76/swift-f0/tree/9495fd31a532c28aa799fb24b93df77dd8bd7d31
+
+Silero VAD v6.3, Silero Team. MIT license in Silero.txt.
+Converted to Core ML for on-device speech detection.
+https://github.com/snakers4/silero-vad/tree/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4
+
+The listed creators and projects do not endorse this application.

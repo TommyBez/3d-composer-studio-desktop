@@ -1,0 +1,9 @@
+Analysis 0.009121894836425781 seconds • melody [57, 60, 60, 62, 59, 57, 55, 59] at [0.0, 1.5, 2.0, 2.75, 4.0, 5.0, 5.75, 7.0] bass [33, 36, 36, 38, 35, 33, 31, 35] strikes 8
+Voice original 0.00018203258514404297 s • pitches [57, 60, 60, 62, 59, 57, 55, 59] peak 0.4662823 side peak 0.0
+Voice natural 0.022572040557861328 s • pitches [57, 60, 60, 62, 59, 57, 55, 59] peak 0.4660868 side peak 0.0
+Voice bright 0.28719592094421387 s • pitches [69, 72, 72, 74, 71, 69, 67, 71] peak 0.49433166 side peak 0.097166404
+Voice deep 0.14748311042785645 s • pitches [45, 48, 48, 50, 47, 45, 43, 47] peak 0.59817594 side peak 0.108492546
+Voice choir 0.21341395378112793 s • pitches [57, 62, 60, 60, 62, 62, 62, 59, 57, 55, 55, 59] peak 0.6160535 side peak 0.3489793
+Stretch 93.0 247742 of 247742 pitches [57, 60, 60, 62, 59, 57, 55, 59]
+Stretch 146.0 157808 of 157808 pitches [57, 60, 60, 62, 59, 57, 55, 59]
+44.1 kHz to 48 kHz 190619 samples

@@ -1,0 +1,85 @@
+{"i":0,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Aggiungi un basso elettrico sincopato.","seconds":2.7163125,"text":"Aggiungi un basso elettrico sincopato.","ms":6474}
+{"i":1,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Daniel","phrase":"Add a sparkling arpeggio over the top.","seconds":2.652,"text":"Add a sparkling arpeggio over the top.","ms":1219}
+{"i":2,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Due battute di re minore settima, fa maggiore settima, poi sol.","seconds":4.701375,"text":"Due battute di re minore settima, fa maggiore settima, poi sol.","ms":1162}
+{"i":3,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Samantha","phrase":"Switch to an organ with a Leslie and a phaser.","seconds":2.87225,"text":"Switch to an organ with a Leslie and a phaser.","ms":1135}
+{"i":4,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Togli la batteria, lascia il piano e alza il volume del basso.","seconds":3.936625,"text":"Togli la batteria, lascia il piano e alza il volume del basso.","ms":1152}
+{"i":5,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Daniel","phrase":"D minor seven for two bars, F major seven and then G.","seconds":4.3115,"text":"D minor 7 for two bars, F major 7 and then G.","ms":1131}
+{"i":6,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Porta il tempo a centoventidue battiti al minuto.","seconds":3.159125,"text":"Porta il tempo a 122 battiti al minuto.","ms":1126}
+{"i":7,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Samantha","phrase":"Make the bass line sound more live.","seconds":2.3511875,"text":"Make the bass line sound more live.","ms":1114}
+{"i":8,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Vorrei cantarti la melodia.","seconds":2.1005625,"text":"Vorrei cantarti la melodia.","ms":1109}
+{"i":0,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Aggiungi un basso elettrico sincopato.","seconds":2.7163125,"text":"Aggiungi un basso elettrico sincopato.","ms":308}
+{"i":9,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Daniel","phrase":"Put a kick on every beat, claps on two and four.","seconds":3.5195625,"text":"Put a kick on every beat. Claps on two and four.","ms":1135}
+{"i":10,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Registra la voce e aggiungi un coro.","seconds":2.391375,"text":"Registra la voce e aggiungi un coro.","ms":1138}
+{"i":11,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Samantha","phrase":"Mute only the tambourine for a moment.","seconds":2.537,"text":"Mute only the tambourine for a moment.","ms":1124}
+{"i":0,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Aggiungi un basso elettrico sincopato.","seconds":2.7163125,"text":"Aggiungi un basso elettrico sincopato.","duration":2,"ms":232}
+{"i":12,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Alza il riverbero sul violoncello.","seconds":2.5074375,"text":"Alza il riverbero sul violoncello.","ms":1125}
+{"i":13,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Daniel","phrase":"I want to sing a lead line.","seconds":2.096625,"text":"I want to sing a lead line.","ms":1109}
+{"i":14,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Alice","phrase":"Solo il basso.","seconds":1.4348125,"text":"Solo il basso.","ms":1097}
+{"i":0,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Aggiungi un basso elettrico sincopato.","seconds":2.7163333333333335,"text":"Aggiungi un basso elettrico sincopato.","ms":769}
+{"i":15,"model":"whisper.cpp/large-v3-turbo-q5","voice":"Samantha","phrase":"Bring the drums back in.","seconds":1.805875,"text":"Bring the drums back in.","ms":1117}
+{"i":16,"model":"whisper.cpp/large-v3-turbo-q5","voice":"music","phrase":"","seconds":3.35,"text":"you","ms":1092}
+{"i":0,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Aggiungi un basso elettrico sincopato.","seconds":2.7163333333333335,"text":"Aggiungi un basso elettrico sincopato.","ms":638}
+{"i":1,"model":"google/gemini-transcribe-live-1","voice":"Daniel","phrase":"Add a sparkling arpeggio over the top.","seconds":2.652,"text":"Add a sparkling arpeggio over the top.","ms":310}
+{"i":1,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Daniel","phrase":"Add a sparkling arpeggio over the top.","seconds":2.652,"text":"Add a sparkling arpeggio over the top.","duration":2,"ms":309}
+{"i":1,"model":"openai/gpt-transcribe","voice":"Daniel","phrase":"Add a sparkling arpeggio over the top.","seconds":2.652,"text":"And a sparkling arpeggio over the top.","ms":1011}
+{"i":1,"model":"openai/gpt-live-transcribe","voice":"Daniel","phrase":"Add a sparkling arpeggio over the top.","seconds":2.652,"text":"Andersparklinga peggi all over the top.","ms":728}
+{"i":2,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Due battute di re minore settima, fa maggiore settima, poi sol.","seconds":4.701375,"text":"due battute di Re minore settima, Fa maggiore settima, poi Sol","ms":117}
+{"i":2,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Due battute di re minore settima, fa maggiore settima, poi sol.","seconds":4.701375,"text":"Due battute di Re minore settima, Fa maggiore settima, poi Sol.","duration":4,"ms":198}
+{"i":2,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Due battute di re minore settima, fa maggiore settima, poi sol.","seconds":4.701375,"text":"Due battute di Re minore settima, Fa maggiore settima, poi Sol.","ms":651}
+{"i":2,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Due battute di re minore settima, fa maggiore settima, poi sol.","seconds":4.701375,"text":"Due battute di Re minore settima, Fa maggiore settima, poi Sol.","ms":797}
+{"i":3,"model":"google/gemini-transcribe-live-1","voice":"Samantha","phrase":"Switch to an organ with a Leslie and a phaser.","seconds":2.87225,"text":"Switch to an organ with a Leslie and a phaser.","ms":288}
+{"i":3,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Samantha","phrase":"Switch to an organ with a Leslie and a phaser.","seconds":2.87225,"text":"Switch to an organ with a Leslie and a phaser.","duration":2,"ms":314}
+{"i":3,"model":"openai/gpt-transcribe","voice":"Samantha","phrase":"Switch to an organ with a Leslie and a phaser.","seconds":2.87225,"text":"Switch to an organ with a Leslie and a phaser.","ms":717}
+{"i":3,"model":"openai/gpt-live-transcribe","voice":"Samantha","phrase":"Switch to an organ with a Leslie and a phaser.","seconds":2.87225,"text":"Switch to an organ with the Leslie and a phaser.","ms":823}
+{"i":4,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Togli la batteria, lascia il piano e alza il volume del basso.","seconds":3.936625,"text":"Togli la batteria, lascia il piano e alza il volume del basso.","ms":127}
+{"i":4,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Togli la batteria, lascia il piano e alza il volume del basso.","seconds":3.936625,"text":"Togli la batteria, lascia il piano e alza il volume del basso.","duration":3,"ms":238}
+{"i":4,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Togli la batteria, lascia il piano e alza il volume del basso.","seconds":3.9365833333333335,"text":"Togli la batteria, lascia il piano e alza il volume del basso.","ms":607}
+{"i":4,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Togli la batteria, lascia il piano e alza il volume del basso.","seconds":3.9365833333333335,"text":"Togli la batteria, lascia il piano e alza il volume del basso.","ms":1213}
+{"i":5,"model":"google/gemini-transcribe-live-1","voice":"Daniel","phrase":"D minor seven for two bars, F major seven and then G.","seconds":4.3115,"text":"D minor seven for two bars, F major seven and then G.","ms":306}
+{"i":5,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Daniel","phrase":"D minor seven for two bars, F major seven and then G.","seconds":4.3115,"text":"D-7 for 2 bars, F major 7 and then G.","duration":4,"ms":233}
+{"i":5,"model":"openai/gpt-transcribe","voice":"Daniel","phrase":"D minor seven for two bars, F major seven and then G.","seconds":4.3115,"text":"D minor 7 for two bars, F major 7 and then G.","ms":944}
+{"i":5,"model":"openai/gpt-live-transcribe","voice":"Daniel","phrase":"D minor seven for two bars, F major seven and then G.","seconds":4.3115,"text":"D minus seven four two bars, F major seven and then G.","ms":1718}
+{"i":6,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Porta il tempo a centoventidue battiti al minuto.","seconds":3.159125,"text":"Porta il tempo a 122 battiti al minuto.","ms":163}
+{"i":6,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Porta il tempo a centoventidue battiti al minuto.","seconds":3.159125,"text":"Porta il tempo a 122 battiti al minuto.","duration":3,"ms":249}
+{"i":6,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Porta il tempo a centoventidue battiti al minuto.","seconds":3.159125,"text":"Porta il tempo a 122 battiti al minuto.","ms":575}
+{"i":6,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Porta il tempo a centoventidue battiti al minuto.","seconds":3.159125,"text":"Porta il tempo a centoventidue battiti al minuto.","ms":734}
+{"i":7,"model":"google/gemini-transcribe-live-1","voice":"Samantha","phrase":"Make the bass line sound more live.","seconds":2.3511875,"text":"Make the bassline sound more live.","ms":328}
+{"i":7,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Samantha","phrase":"Make the bass line sound more live.","seconds":2.3511875,"text":"Make the bass line sound more live.","duration":2,"ms":274}
+{"i":7,"model":"openai/gpt-transcribe","voice":"Samantha","phrase":"Make the bass line sound more live.","seconds":2.351208333333333,"text":"Make the bass line sound more live.","ms":622}
+{"i":7,"model":"openai/gpt-live-transcribe","voice":"Samantha","phrase":"Make the bass line sound more live.","seconds":2.351208333333333,"text":"Make the bass line sound more live.","ms":1270}
+{"i":8,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Vorrei cantarti la melodia.","seconds":2.1005625,"text":"Vorrei cantarti la melodia.","ms":388}
+{"i":8,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Vorrei cantarti la melodia.","seconds":2.1005625,"text":"Vorrei cantarti la melodia.","duration":2,"ms":228}
+{"i":8,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Vorrei cantarti la melodia.","seconds":2.1005416666666665,"text":"Vorrei cantarti la melodia.","ms":926}
+{"i":8,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Vorrei cantarti la melodia.","seconds":2.1005416666666665,"text":"Vorrei cantarti la melodia.","ms":893}
+{"i":9,"model":"google/gemini-transcribe-live-1","voice":"Daniel","phrase":"Put a kick on every beat, claps on two and four.","seconds":3.5195625,"text":"Put a kick on every beat. Claps on two and four.","ms":114}
+{"i":9,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Daniel","phrase":"Put a kick on every beat, claps on two and four.","seconds":3.5195625,"text":"Put a kick on every beat. Claps on 2 and 4.","duration":3,"ms":189}
+{"i":9,"model":"openai/gpt-transcribe","voice":"Daniel","phrase":"Put a kick on every beat, claps on two and four.","seconds":3.5195416666666666,"text":"Put a kick on every beat. Claps on two and four.","ms":666}
+{"i":9,"model":"openai/gpt-live-transcribe","voice":"Daniel","phrase":"Put a kick on every beat, claps on two and four.","seconds":3.5195416666666666,"text":"Project kickoff every beat, claps on two and four.","ms":579}
+{"i":10,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Registra la voce e aggiungi un coro.","seconds":2.391375,"text":"Registra la voce e aggiungi un coro.","ms":278}
+{"i":10,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Registra la voce e aggiungi un coro.","seconds":2.391375,"text":"Registra la voce e aggiungi un core.","duration":2,"ms":586}
+{"i":10,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Registra la voce e aggiungi un coro.","seconds":2.391375,"text":"Registra la voce e aggiungi un coro.","ms":595}
+{"i":10,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Registra la voce e aggiungi un coro.","seconds":2.391375,"text":"Registra la voce e aggiungi un coro.","ms":570}
+{"i":11,"model":"google/gemini-transcribe-live-1","voice":"Samantha","phrase":"Mute only the tambourine for a moment.","seconds":2.537,"text":"Mute only the tambourine for a moment.","ms":264}
+{"i":11,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Samantha","phrase":"Mute only the tambourine for a moment.","seconds":2.537,"text":"Mute only the tambourine for a moment.","duration":2,"ms":237}
+{"i":11,"model":"openai/gpt-transcribe","voice":"Samantha","phrase":"Mute only the tambourine for a moment.","seconds":2.536958333333333,"text":"Mute only the tambourine for a moment.","ms":639}
+{"i":11,"model":"openai/gpt-live-transcribe","voice":"Samantha","phrase":"Mute only the tambourine for a moment.","seconds":2.536958333333333,"text":"Mute only the tambourine for a moment.","ms":764}
+{"i":12,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Alza il riverbero sul violoncello.","seconds":2.5074375,"text":"Alza il riverbero sul violoncello.","ms":146}
+{"i":12,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Alza il riverbero sul violoncello.","seconds":2.5074375,"text":"Alceglieri berbero sul violoncello.","duration":2,"ms":598}
+{"i":12,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Alza il riverbero sul violoncello.","seconds":2.507416666666667,"text":"Alza il riverbero sul violoncello.","ms":607}
+{"i":12,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Alza il riverbero sul violoncello.","seconds":2.507416666666667,"text":"Alza il riverbero sul violoncello.","ms":797}
+{"i":13,"model":"google/gemini-transcribe-live-1","voice":"Daniel","phrase":"I want to sing a lead line.","seconds":2.096625,"text":"I want to sing a lead line.","ms":428}
+{"i":13,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Daniel","phrase":"I want to sing a lead line.","seconds":2.096625,"text":"I want to sing a lead line.","duration":2,"ms":635}
+{"i":13,"model":"openai/gpt-transcribe","voice":"Daniel","phrase":"I want to sing a lead line.","seconds":2.0965833333333332,"text":"I want to sing a lead line.","ms":536}
+{"i":13,"model":"openai/gpt-live-transcribe","voice":"Daniel","phrase":"I want to sing a lead line.","seconds":2.0965833333333332,"text":"I want a single headline.","ms":808}
+{"i":14,"model":"google/gemini-transcribe-live-1","voice":"Alice","phrase":"Solo il basso.","seconds":1.4348125,"text":"solo il basso","ms":146}
+{"i":14,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Alice","phrase":"Solo il basso.","seconds":1.4348125,"text":"Solo il basso.","duration":1,"ms":189}
+{"i":14,"model":"openai/gpt-transcribe","voice":"Alice","phrase":"Solo il basso.","seconds":1.4347916666666667,"text":"Solo il basso.","ms":797}
+{"i":14,"model":"openai/gpt-live-transcribe","voice":"Alice","phrase":"Solo il basso.","seconds":1.4347916666666667,"text":"Solo il basso.","ms":662}
+{"i":15,"model":"google/gemini-transcribe-live-1","voice":"Samantha","phrase":"Bring the drums back in.","seconds":1.805875,"text":"Bring the drums back in.","ms":158}
+{"i":15,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"Samantha","phrase":"Bring the drums back in.","seconds":1.805875,"text":"Bring the drums back in.","duration":1,"ms":220}
+{"i":15,"model":"openai/gpt-transcribe","voice":"Samantha","phrase":"Bring the drums back in.","seconds":1.8059583333333333,"text":"Bring the drums back in.","ms":616}
+{"i":15,"model":"openai/gpt-live-transcribe","voice":"Samantha","phrase":"Bring the drums back in.","seconds":1.8059583333333333,"text":"Bring the drums back in.","ms":682}
+{"i":16,"model":"google/gemini-transcribe-live-1","voice":"music","phrase":"","seconds":3.35,"text":"","ms":3040}
+{"i":16,"model":"mistral/voxtral-mini-transcribe-realtime-3.1","voice":"music","phrase":"","seconds":3.35,"text":"","duration":3,"ms":273}
+{"i":16,"model":"openai/gpt-transcribe","voice":"music","phrase":"","seconds":3.35,"text":"","ms":688}
+{"i":16,"model":"openai/gpt-live-transcribe","voice":"music","phrase":"","seconds":3.35,"text":"","ms":522}

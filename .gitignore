@@ -1,1 +1,13 @@
 .env*
+.DS_Store
+.build/
+dist/
+DerivedData/
+target/
+*.xcuserstate
+xcuserdata/
+*.dSYM/
+__pycache__/
+*.py[cod]
+Sources/CStudio/EngineBuild.c
+Sources/CStudio/EngineBuild.c.tmp

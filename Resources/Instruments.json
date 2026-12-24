@@ -1,0 +1,1545 @@
+{
+  "items": [
+    {
+      "id": "piano",
+      "index": 0,
+      "name": "Grand piano",
+      "family": "Keyboards",
+      "gm": 0,
+      "range": [
+        21,
+        108
+      ]
+    },
+    {
+      "id": "house",
+      "index": 1,
+      "name": "House piano",
+      "family": "Keyboards",
+      "gm": 1,
+      "range": [
+        21,
+        108
+      ]
+    },
+    {
+      "id": "rhodes",
+      "index": 2,
+      "name": "Electric piano",
+      "family": "Keyboards",
+      "gm": 4,
+      "range": [
+        28,
+        100
+      ]
+    },
+    {
+      "id": "electric",
+      "index": 3,
+      "name": "Electric bass",
+      "family": "Basses",
+      "gm": 33,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "pluck",
+      "index": 4,
+      "name": "Pluck",
+      "family": "Synths",
+      "gm": 87,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "bell",
+      "index": 5,
+      "name": "Crystal",
+      "family": "Mallets & bells",
+      "gm": 98,
+      "range": [
+        48,
+        108
+      ]
+    },
+    {
+      "id": "organ",
+      "index": 6,
+      "name": "Organ",
+      "family": "Keyboards",
+      "gm": 16,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "synth",
+      "index": 7,
+      "name": "Poly synth",
+      "family": "Synths",
+      "gm": 90,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "pad",
+      "index": 8,
+      "name": "Pad",
+      "family": "Synths",
+      "gm": 89,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "strings",
+      "index": 9,
+      "name": "Strings",
+      "family": "Strings",
+      "gm": 48,
+      "range": [
+        28,
+        100
+      ]
+    },
+    {
+      "id": "saw",
+      "index": 10,
+      "name": "Analog lead",
+      "family": "Synths",
+      "gm": 81,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "square",
+      "index": 11,
+      "name": "Pulse",
+      "family": "Synths",
+      "gm": 80,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "flute",
+      "index": 12,
+      "name": "Flute",
+      "family": "Woodwinds",
+      "gm": 73,
+      "range": [
+        60,
+        96
+      ]
+    },
+    {
+      "id": "analog",
+      "index": 13,
+      "name": "Synth bass",
+      "family": "Basses",
+      "gm": 38,
+      "range": [
+        24,
+        64
+      ]
+    },
+    {
+      "id": "sub",
+      "index": 14,
+      "name": "Sub bass",
+      "family": "Basses",
+      "gm": 39,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "live",
+      "index": 15,
+      "name": "Acoustic kit",
+      "family": "Drum kits",
+      "gm": 0
+    },
+    {
+      "id": "machine",
+      "index": 16,
+      "name": "Drum machine",
+      "family": "Drum kits",
+      "gm": 24
+    },
+    {
+      "id": "tamb",
+      "index": 17,
+      "name": "Tambourine",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        54
+      ]
+    },
+    {
+      "id": "shaker",
+      "index": 18,
+      "name": "Shaker",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        70
+      ]
+    },
+    {
+      "id": "nylon",
+      "index": 19,
+      "name": "Nylon guitar",
+      "family": "Guitars & plucked",
+      "gm": 24,
+      "range": [
+        40,
+        88
+      ]
+    },
+    {
+      "id": "steel",
+      "index": 20,
+      "name": "Steel guitar",
+      "family": "Guitars & plucked",
+      "gm": 25,
+      "range": [
+        40,
+        88
+      ]
+    },
+    {
+      "id": "twelve",
+      "index": 21,
+      "name": "12-string guitar",
+      "family": "Guitars & plucked",
+      "gm": 25,
+      "range": [
+        40,
+        88
+      ]
+    },
+    {
+      "id": "clean",
+      "index": 22,
+      "name": "Clean electric guitar",
+      "family": "Guitars & plucked",
+      "gm": 27,
+      "range": [
+        40,
+        90
+      ]
+    },
+    {
+      "id": "muted",
+      "index": 23,
+      "name": "Muted guitar",
+      "family": "Guitars & plucked",
+      "gm": 28,
+      "range": [
+        40,
+        90
+      ]
+    },
+    {
+      "id": "crunch",
+      "index": 24,
+      "name": "Overdriven guitar",
+      "family": "Guitars & plucked",
+      "gm": 29,
+      "range": [
+        38,
+        90
+      ]
+    },
+    {
+      "id": "distortion",
+      "index": 25,
+      "name": "Distorted guitar",
+      "family": "Guitars & plucked",
+      "gm": 30,
+      "range": [
+        36,
+        90
+      ]
+    },
+    {
+      "id": "banjo",
+      "index": 26,
+      "name": "Banjo",
+      "family": "Guitars & plucked",
+      "gm": 105,
+      "range": [
+        48,
+        90
+      ]
+    },
+    {
+      "id": "mandolin",
+      "index": 27,
+      "name": "Mandolin",
+      "family": "Guitars & plucked",
+      "gm": 25,
+      "range": [
+        55,
+        96
+      ]
+    },
+    {
+      "id": "ukulele",
+      "index": 28,
+      "name": "Ukulele",
+      "family": "Guitars & plucked",
+      "gm": 24,
+      "range": [
+        60,
+        93
+      ]
+    },
+    {
+      "id": "harp",
+      "index": 29,
+      "name": "Harp",
+      "family": "Guitars & plucked",
+      "gm": 46,
+      "range": [
+        24,
+        103
+      ]
+    },
+    {
+      "id": "sitar",
+      "index": 30,
+      "name": "Sitar",
+      "family": "Guitars & plucked",
+      "gm": 104,
+      "range": [
+        48,
+        86
+      ]
+    },
+    {
+      "id": "koto",
+      "index": 31,
+      "name": "Koto",
+      "family": "Guitars & plucked",
+      "gm": 107,
+      "range": [
+        50,
+        91
+      ]
+    },
+    {
+      "id": "oud",
+      "index": 32,
+      "name": "Oud",
+      "family": "Guitars & plucked",
+      "gm": 106,
+      "range": [
+        40,
+        81
+      ]
+    },
+    {
+      "id": "dulcimer",
+      "index": 33,
+      "name": "Dulcimer",
+      "family": "Guitars & plucked",
+      "gm": 15,
+      "range": [
+        48,
+        93
+      ]
+    },
+    {
+      "id": "pizzicato",
+      "index": 34,
+      "name": "Pizzicato",
+      "family": "Strings",
+      "gm": 45,
+      "range": [
+        28,
+        96
+      ]
+    },
+    {
+      "id": "harpsichord",
+      "index": 35,
+      "name": "Harpsichord",
+      "family": "Keyboards",
+      "gm": 6,
+      "range": [
+        29,
+        89
+      ]
+    },
+    {
+      "id": "clavinet",
+      "index": 36,
+      "name": "Clavinet",
+      "family": "Keyboards",
+      "gm": 7,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "honkytonk",
+      "index": 37,
+      "name": "Honky-tonk piano",
+      "family": "Keyboards",
+      "gm": 3,
+      "range": [
+        21,
+        108
+      ]
+    },
+    {
+      "id": "wurlitzer",
+      "index": 38,
+      "name": "Reed piano",
+      "family": "Keyboards",
+      "gm": 4,
+      "range": [
+        33,
+        96
+      ]
+    },
+    {
+      "id": "digital",
+      "index": 39,
+      "name": "Digital piano",
+      "family": "Keyboards",
+      "gm": 5,
+      "range": [
+        28,
+        103
+      ]
+    },
+    {
+      "id": "toy",
+      "index": 40,
+      "name": "Toy piano",
+      "family": "Keyboards",
+      "gm": 10,
+      "range": [
+        60,
+        100
+      ]
+    },
+    {
+      "id": "upright",
+      "index": 41,
+      "name": "Upright bass",
+      "family": "Basses",
+      "gm": 32,
+      "range": [
+        24,
+        62
+      ]
+    },
+    {
+      "id": "pick",
+      "index": 42,
+      "name": "Picked bass",
+      "family": "Basses",
+      "gm": 34,
+      "range": [
+        24,
+        62
+      ]
+    },
+    {
+      "id": "fretless",
+      "index": 43,
+      "name": "Fretless bass",
+      "family": "Basses",
+      "gm": 35,
+      "range": [
+        24,
+        62
+      ]
+    },
+    {
+      "id": "slap",
+      "index": 44,
+      "name": "Slap bass",
+      "family": "Basses",
+      "gm": 36,
+      "range": [
+        24,
+        62
+      ]
+    },
+    {
+      "id": "kalimba",
+      "index": 45,
+      "name": "Kalimba",
+      "family": "Mallets & bells",
+      "gm": 108,
+      "range": [
+        55,
+        93
+      ]
+    },
+    {
+      "id": "marimba",
+      "index": 46,
+      "name": "Marimba",
+      "family": "Mallets & bells",
+      "gm": 12,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "vibraphone",
+      "index": 47,
+      "name": "Vibraphone",
+      "family": "Mallets & bells",
+      "gm": 11,
+      "range": [
+        48,
+        96
+      ]
+    },
+    {
+      "id": "xylophone",
+      "index": 48,
+      "name": "Xylophone",
+      "family": "Mallets & bells",
+      "gm": 13,
+      "range": [
+        60,
+        108
+      ]
+    },
+    {
+      "id": "glockenspiel",
+      "index": 49,
+      "name": "Glockenspiel",
+      "family": "Mallets & bells",
+      "gm": 9,
+      "range": [
+        72,
+        108
+      ]
+    },
+    {
+      "id": "celesta",
+      "index": 50,
+      "name": "Celesta",
+      "family": "Mallets & bells",
+      "gm": 8,
+      "range": [
+        55,
+        108
+      ]
+    },
+    {
+      "id": "musicbox",
+      "index": 51,
+      "name": "Music box",
+      "family": "Mallets & bells",
+      "gm": 10,
+      "range": [
+        60,
+        103
+      ]
+    },
+    {
+      "id": "tubular",
+      "index": 52,
+      "name": "Tubular bells",
+      "family": "Mallets & bells",
+      "gm": 14,
+      "range": [
+        55,
+        84
+      ]
+    },
+    {
+      "id": "steeldrum",
+      "index": 53,
+      "name": "Steel drum",
+      "family": "Mallets & bells",
+      "gm": 114,
+      "range": [
+        52,
+        93
+      ]
+    },
+    {
+      "id": "timpani",
+      "index": 54,
+      "name": "Timpani",
+      "family": "Mallets & bells",
+      "gm": 47,
+      "range": [
+        33,
+        60
+      ]
+    },
+    {
+      "id": "violin",
+      "index": 55,
+      "name": "Violin",
+      "family": "Strings",
+      "gm": 40,
+      "range": [
+        55,
+        100
+      ]
+    },
+    {
+      "id": "viola",
+      "index": 56,
+      "name": "Viola",
+      "family": "Strings",
+      "gm": 41,
+      "range": [
+        48,
+        88
+      ]
+    },
+    {
+      "id": "cello",
+      "index": 57,
+      "name": "Cello",
+      "family": "Strings",
+      "gm": 42,
+      "range": [
+        36,
+        76
+      ]
+    },
+    {
+      "id": "contrabass",
+      "index": 58,
+      "name": "Bowed bass",
+      "family": "Strings",
+      "gm": 43,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "fiddle",
+      "index": 59,
+      "name": "Fiddle",
+      "family": "Strings",
+      "gm": 110,
+      "range": [
+        55,
+        100
+      ]
+    },
+    {
+      "id": "erhu",
+      "index": 60,
+      "name": "Erhu",
+      "family": "Strings",
+      "gm": 110,
+      "range": [
+        60,
+        93
+      ]
+    },
+    {
+      "id": "trumpet",
+      "index": 61,
+      "name": "Trumpet",
+      "family": "Brass",
+      "gm": 56,
+      "range": [
+        52,
+        87
+      ]
+    },
+    {
+      "id": "mutedtrumpet",
+      "index": 62,
+      "name": "Muted trumpet",
+      "family": "Brass",
+      "gm": 59,
+      "range": [
+        52,
+        87
+      ]
+    },
+    {
+      "id": "flugelhorn",
+      "index": 63,
+      "name": "Flugelhorn",
+      "family": "Brass",
+      "gm": 56,
+      "range": [
+        52,
+        84
+      ]
+    },
+    {
+      "id": "trombone",
+      "index": 64,
+      "name": "Trombone",
+      "family": "Brass",
+      "gm": 57,
+      "range": [
+        34,
+        74
+      ]
+    },
+    {
+      "id": "horn",
+      "index": 65,
+      "name": "French horn",
+      "family": "Brass",
+      "gm": 60,
+      "range": [
+        34,
+        77
+      ]
+    },
+    {
+      "id": "tuba",
+      "index": 66,
+      "name": "Tuba",
+      "family": "Brass",
+      "gm": 58,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "brass",
+      "index": 67,
+      "name": "Brass section",
+      "family": "Brass",
+      "gm": 61,
+      "range": [
+        36,
+        86
+      ]
+    },
+    {
+      "id": "piccolo",
+      "index": 68,
+      "name": "Piccolo",
+      "family": "Woodwinds",
+      "gm": 72,
+      "range": [
+        72,
+        108
+      ]
+    },
+    {
+      "id": "recorder",
+      "index": 69,
+      "name": "Recorder",
+      "family": "Woodwinds",
+      "gm": 74,
+      "range": [
+        65,
+        98
+      ]
+    },
+    {
+      "id": "panflute",
+      "index": 70,
+      "name": "Pan flute",
+      "family": "Woodwinds",
+      "gm": 75,
+      "range": [
+        55,
+        96
+      ]
+    },
+    {
+      "id": "shakuhachi",
+      "index": 71,
+      "name": "Shakuhachi",
+      "family": "Woodwinds",
+      "gm": 77,
+      "range": [
+        55,
+        88
+      ]
+    },
+    {
+      "id": "whistle",
+      "index": 72,
+      "name": "Whistle",
+      "family": "Woodwinds",
+      "gm": 78,
+      "range": [
+        67,
+        103
+      ]
+    },
+    {
+      "id": "ocarina",
+      "index": 73,
+      "name": "Ocarina",
+      "family": "Woodwinds",
+      "gm": 79,
+      "range": [
+        60,
+        93
+      ]
+    },
+    {
+      "id": "clarinet",
+      "index": 74,
+      "name": "Clarinet",
+      "family": "Woodwinds",
+      "gm": 71,
+      "range": [
+        50,
+        91
+      ]
+    },
+    {
+      "id": "oboe",
+      "index": 75,
+      "name": "Oboe",
+      "family": "Woodwinds",
+      "gm": 68,
+      "range": [
+        58,
+        91
+      ]
+    },
+    {
+      "id": "englishhorn",
+      "index": 76,
+      "name": "English horn",
+      "family": "Woodwinds",
+      "gm": 69,
+      "range": [
+        52,
+        81
+      ]
+    },
+    {
+      "id": "bassoon",
+      "index": 77,
+      "name": "Bassoon",
+      "family": "Woodwinds",
+      "gm": 70,
+      "range": [
+        34,
+        74
+      ]
+    },
+    {
+      "id": "soprano",
+      "index": 78,
+      "name": "Soprano sax",
+      "family": "Woodwinds",
+      "gm": 64,
+      "range": [
+        56,
+        88
+      ]
+    },
+    {
+      "id": "alto",
+      "index": 79,
+      "name": "Alto sax",
+      "family": "Woodwinds",
+      "gm": 65,
+      "range": [
+        49,
+        81
+      ]
+    },
+    {
+      "id": "tenor",
+      "index": 80,
+      "name": "Tenor sax",
+      "family": "Woodwinds",
+      "gm": 66,
+      "range": [
+        44,
+        76
+      ]
+    },
+    {
+      "id": "baritone",
+      "index": 81,
+      "name": "Baritone sax",
+      "family": "Woodwinds",
+      "gm": 67,
+      "range": [
+        36,
+        69
+      ]
+    },
+    {
+      "id": "duduk",
+      "index": 82,
+      "name": "Duduk",
+      "family": "Woodwinds",
+      "gm": 111,
+      "range": [
+        52,
+        81
+      ]
+    },
+    {
+      "id": "bagpipe",
+      "index": 83,
+      "name": "Bagpipe",
+      "family": "Woodwinds",
+      "gm": 109,
+      "range": [
+        55,
+        84
+      ]
+    },
+    {
+      "id": "harmonica",
+      "index": 84,
+      "name": "Harmonica",
+      "family": "Woodwinds",
+      "gm": 22,
+      "range": [
+        60,
+        96
+      ]
+    },
+    {
+      "id": "melodica",
+      "index": 85,
+      "name": "Melodica",
+      "family": "Woodwinds",
+      "gm": 22,
+      "range": [
+        53,
+        89
+      ]
+    },
+    {
+      "id": "accordion",
+      "index": 86,
+      "name": "Accordion",
+      "family": "Keyboards",
+      "gm": 21,
+      "range": [
+        41,
+        96
+      ]
+    },
+    {
+      "id": "bandoneon",
+      "index": 87,
+      "name": "Bandoneon",
+      "family": "Keyboards",
+      "gm": 23,
+      "range": [
+        38,
+        91
+      ]
+    },
+    {
+      "id": "aahs",
+      "index": 88,
+      "name": "Choir aahs",
+      "family": "Voices",
+      "gm": 52,
+      "range": [
+        40,
+        84
+      ]
+    },
+    {
+      "id": "oohs",
+      "index": 89,
+      "name": "Choir oohs",
+      "family": "Voices",
+      "gm": 53,
+      "range": [
+        40,
+        84
+      ]
+    },
+    {
+      "id": "diva",
+      "index": 90,
+      "name": "Solo soprano",
+      "family": "Voices",
+      "gm": 54,
+      "range": [
+        57,
+        88
+      ]
+    },
+    {
+      "id": "church",
+      "index": 91,
+      "name": "Church organ",
+      "family": "Keyboards",
+      "gm": 19,
+      "range": [
+        24,
+        103
+      ]
+    },
+    {
+      "id": "gospel",
+      "index": 92,
+      "name": "Rotary organ",
+      "family": "Keyboards",
+      "gm": 18,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "supersaw",
+      "index": 93,
+      "name": "Supersaw",
+      "family": "Synths",
+      "gm": 90,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "acid",
+      "index": 94,
+      "name": "Acid",
+      "family": "Synths",
+      "gm": 87,
+      "range": [
+        24,
+        84
+      ]
+    },
+    {
+      "id": "sync",
+      "index": 95,
+      "name": "Sync lead",
+      "family": "Synths",
+      "gm": 84,
+      "range": [
+        36,
+        100
+      ]
+    },
+    {
+      "id": "hoover",
+      "index": 96,
+      "name": "Hoover",
+      "family": "Synths",
+      "gm": 86,
+      "range": [
+        30,
+        88
+      ]
+    },
+    {
+      "id": "chip",
+      "index": 97,
+      "name": "Chiptune",
+      "family": "Synths",
+      "gm": 80,
+      "range": [
+        36,
+        108
+      ]
+    },
+    {
+      "id": "theremin",
+      "index": 98,
+      "name": "Theremin",
+      "family": "Synths",
+      "gm": 78,
+      "range": [
+        48,
+        96
+      ]
+    },
+    {
+      "id": "stab",
+      "index": 99,
+      "name": "Rave stab",
+      "family": "Synths",
+      "gm": 55,
+      "range": [
+        36,
+        90
+      ]
+    },
+    {
+      "id": "synthbrass",
+      "index": 100,
+      "name": "Synth brass",
+      "family": "Synths",
+      "gm": 62,
+      "range": [
+        36,
+        90
+      ]
+    },
+    {
+      "id": "synthstrings",
+      "index": 101,
+      "name": "Synth strings",
+      "family": "Synths",
+      "gm": 50,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "glass",
+      "index": 102,
+      "name": "Glass pad",
+      "family": "Synths",
+      "gm": 92,
+      "range": [
+        40,
+        100
+      ]
+    },
+    {
+      "id": "sweep",
+      "index": 103,
+      "name": "Sweep pad",
+      "family": "Synths",
+      "gm": 95,
+      "range": [
+        36,
+        96
+      ]
+    },
+    {
+      "id": "vox",
+      "index": 104,
+      "name": "Vocal pad",
+      "family": "Synths",
+      "gm": 91,
+      "range": [
+        36,
+        90
+      ]
+    },
+    {
+      "id": "reese",
+      "index": 105,
+      "name": "Reese bass",
+      "family": "Basses",
+      "gm": 38,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "eight",
+      "index": 106,
+      "name": "808 bass",
+      "family": "Basses",
+      "gm": 39,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "fmbass",
+      "index": 107,
+      "name": "FM bass",
+      "family": "Basses",
+      "gm": 39,
+      "range": [
+        24,
+        64
+      ]
+    },
+    {
+      "id": "wobble",
+      "index": 108,
+      "name": "Wobble bass",
+      "family": "Basses",
+      "gm": 38,
+      "range": [
+        24,
+        60
+      ]
+    },
+    {
+      "id": "tr808",
+      "index": 109,
+      "name": "808 kit",
+      "family": "Drum kits",
+      "gm": 25
+    },
+    {
+      "id": "tr909",
+      "index": 110,
+      "name": "909 kit",
+      "family": "Drum kits",
+      "gm": 24
+    },
+    {
+      "id": "linn",
+      "index": 111,
+      "name": "Eighties kit",
+      "family": "Drum kits",
+      "gm": 24
+    },
+    {
+      "id": "electro",
+      "index": 112,
+      "name": "Electro kit",
+      "family": "Drum kits",
+      "gm": 24
+    },
+    {
+      "id": "trapkit",
+      "index": 113,
+      "name": "Trap kit",
+      "family": "Drum kits",
+      "gm": 25
+    },
+    {
+      "id": "dusty",
+      "index": 114,
+      "name": "Dusty kit",
+      "family": "Drum kits",
+      "gm": 8
+    },
+    {
+      "id": "rock",
+      "index": 115,
+      "name": "Rock kit",
+      "family": "Drum kits",
+      "gm": 16
+    },
+    {
+      "id": "brushes",
+      "index": 116,
+      "name": "Brushes",
+      "family": "Drum kits",
+      "gm": 40
+    },
+    {
+      "id": "jazz",
+      "index": 117,
+      "name": "Jazz kit",
+      "family": "Drum kits",
+      "gm": 32
+    },
+    {
+      "id": "orchestral",
+      "index": 118,
+      "name": "Orchestral drums",
+      "family": "Drum kits",
+      "gm": 48
+    },
+    {
+      "id": "industrial",
+      "index": 119,
+      "name": "Industrial kit",
+      "family": "Drum kits",
+      "gm": 24
+    },
+    {
+      "id": "congas",
+      "index": 120,
+      "name": "Congas",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        63,
+        64,
+        62
+      ]
+    },
+    {
+      "id": "bongos",
+      "index": 121,
+      "name": "Bongos",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        60,
+        61
+      ]
+    },
+    {
+      "id": "timbales",
+      "index": 122,
+      "name": "Timbales",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        65,
+        66
+      ]
+    },
+    {
+      "id": "cowbell",
+      "index": 123,
+      "name": "Cowbell",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        56
+      ]
+    },
+    {
+      "id": "claves",
+      "index": 124,
+      "name": "Claves",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        75
+      ]
+    },
+    {
+      "id": "woodblock",
+      "index": 125,
+      "name": "Wood block",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        76,
+        77
+      ]
+    },
+    {
+      "id": "guiro",
+      "index": 126,
+      "name": "Guiro",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        73,
+        74
+      ]
+    },
+    {
+      "id": "cabasa",
+      "index": 127,
+      "name": "Cabasa",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        69
+      ]
+    },
+    {
+      "id": "maracas",
+      "index": 128,
+      "name": "Maracas",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        82
+      ]
+    },
+    {
+      "id": "agogo",
+      "index": 129,
+      "name": "Agogo",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        67,
+        68
+      ]
+    },
+    {
+      "id": "triangle",
+      "index": 130,
+      "name": "Triangle",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        81,
+        80
+      ]
+    },
+    {
+      "id": "castanets",
+      "index": 131,
+      "name": "Castanets",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        85
+      ]
+    },
+    {
+      "id": "clap",
+      "index": 132,
+      "name": "Hand claps",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        39
+      ]
+    },
+    {
+      "id": "snap",
+      "index": 133,
+      "name": "Finger snaps",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        31
+      ]
+    },
+    {
+      "id": "sleigh",
+      "index": 134,
+      "name": "Sleigh bells",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        83
+      ]
+    },
+    {
+      "id": "cuica",
+      "index": 135,
+      "name": "Cuica",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        79,
+        78
+      ]
+    },
+    {
+      "id": "surdo",
+      "index": 136,
+      "name": "Surdo",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        87,
+        86
+      ]
+    },
+    {
+      "id": "cajon",
+      "index": 137,
+      "name": "Cajon",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        90,
+        91,
+        92
+      ]
+    },
+    {
+      "id": "djembe",
+      "index": 138,
+      "name": "Djembe",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        93,
+        94,
+        95
+      ]
+    },
+    {
+      "id": "darbuka",
+      "index": 139,
+      "name": "Darbuka",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        96,
+        97,
+        98
+      ]
+    },
+    {
+      "id": "tabla",
+      "index": 140,
+      "name": "Tabla",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        99,
+        100,
+        101
+      ]
+    },
+    {
+      "id": "taiko",
+      "index": 141,
+      "name": "Taiko",
+      "family": "Percussion",
+      "gm": 0,
+      "hits": [
+        102,
+        103,
+        104
+      ]
+    }
+  ],
+  "drumNames": {
+    "36": "Kick",
+    "37": "Rim",
+    "38": "Snare",
+    "39": "Clap",
+    "41": "Tom",
+    "42": "Hi-hat",
+    "44": "Pedal",
+    "45": "Mid tom",
+    "46": "Open",
+    "48": "High tom",
+    "49": "Crash",
+    "51": "Ride",
+    "53": "Ride bell",
+    "56": "Cowbell"
+  },
+  "standardHit": {
+    "31": 39,
+    "82": 70,
+    "90": 64,
+    "91": 63,
+    "92": 62,
+    "93": 64,
+    "94": 63,
+    "95": 62,
+    "96": 61,
+    "97": 60,
+    "98": 60,
+    "99": 64,
+    "100": 60,
+    "101": 61,
+    "102": 41,
+    "103": 43,
+    "104": 37
+  }
+}

@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ "$#" != 0 ]]; then echo "Usage: Scripts/build-app" >&2; exit 64; fi
+Scripts/engine
+Scripts/swift-local build --scratch-path .build/application -c release \
+    --product Orbita -Xswiftc -DORBITA_BUNDLE
+app="dist/Orbita.app"
+mkdir -p dist
+tmp=$(mktemp -d .build/bundle.XXXXXX)
+bundle="$tmp/Orbita.app"
+assets="$bundle/Contents/Resources"
+mkdir -p "$bundle/Contents/MacOS" "$assets/Licenses" "$assets/Studio"
+models=$(Scripts/prepare-models)
+mkdir -p "$assets/Models"
+cp Resources/Models/Filters.bin "$assets/Models/"
+cp -R ".build/Models/$models/"*.mlmodelc "$assets/Models/"
+cp Bundle/Info.plist "$bundle/Contents/"
+cp Bundle/Orbita.icns "$assets/"
+# Keep unstripped symbols in the build tree. Sign the final executable below.
+xcrun strip -S -x -no_code_signature_warning -o "$bundle/Contents/MacOS/Orbita" .build/application/release/Orbita
+cp Resources/{Chords,Instruments,Miniatures,Starters}.json Resources/Composer.txt Resources/Stage.metal "$assets/"
+cp Resources/Studio/*.flac Resources/Studio/Bank.json "$assets/Studio/"
+cp Resources/Licenses/*.txt "$assets/Licenses/"
+plutil -lint "$bundle/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$bundle"
+codesign --verify --deep --strict --verbose=2 "$bundle"
+python3 Scripts/check_bundle.py "$bundle"
+# Keep the existing app intact until packaging and verification both succeed.
+if [[ -e "$app" ]]; then
+    [[ ! -L "$app" && -f "$app/Contents/Info.plist" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" == "studio.orbita.desktop" ]] || {
+        echo "Unexpected application at $app. Preserving it." >&2; exit 1;
+    }
+    mv "$app" "$tmp/previous.app"
+fi
+if ! mv "$bundle" "$app"; then
+    if [[ -d "$tmp/previous.app" && ! -e "$app" ]]; then mv "$tmp/previous.app" "$app"; fi
+    exit 1
+fi
+# Only the previous generated bundle can still be present under the
+# unique staging root. Leave unfamiliar sibling paths untouched.
+if [[ -d "$tmp/previous.app" ]]; then
+    python3 -c 'from pathlib import Path; import shutil,sys; p=Path(sys.argv[1]); assert p.parent.parent == Path(".build") and p.parent.name.startswith("bundle.") and p.name=="previous.app"; shutil.rmtree(p)' "$tmp/previous.app"
+fi
+rmdir "$tmp"
+du -sh "$app"

@@ -1,0 +1,143 @@
+id	family	key	lufs	peak	short	long
+piano	Keyboards	60	-27.25	-16.53	-27.87	-26.73
+house	Keyboards	60	-27.93	-17.05	-28.72	-27.30
+rhodes	Keyboards	60	-29.53	-21.06	-31.06	-28.53
+electric	Basses	36	-23.91	-13.67	-25.84	-22.73
+pluck	Synths	60	-30.03	-17.32	-31.47	-29.23
+bell	Mallets & bells	60	-31.61	-18.24	-31.97	-31.66
+organ	Keyboards	60	-30.31	-22.75	-32.62	-28.86
+synth	Synths	60	-31.38	-19.89	-33.54	-29.84
+pad	Synths	60	-31.73	-20.45	-34.16	-30.01
+strings	Strings	60	-32.41	-20.34	-36.93	-30.08
+saw	Synths	60	-28.52	-21.11	-29.86	-27.52
+square	Synths	60	-28.35	-21.07	-29.47	-27.47
+flute	Woodwinds	60	-29.41	-15.15	-34.05	-27.48
+analog	Basses	36	-22.95	-12.50	-24.59	-21.95
+sub	Basses	36	-23.20	-16.06	-25.34	-21.91
+live	Drum kits	36	-29.86	-5.90	-30.19	-30.25
+machine	Drum kits	36	-23.69	-10.06	-23.59	-24.10
+tamb	Percussion	54	-34.72	-20.70	-34.90	-34.92
+shaker	Percussion	70	-37.42	-16.12	-37.50	-37.62
+nylon	Guitars & plucked	60	-28.66	-16.62	-29.81	-28.01
+steel	Guitars & plucked	60	-28.61	-14.04	-29.98	-27.75
+twelve	Guitars & plucked	60	-28.16	-16.06	-29.35	-27.43
+clean	Guitars & plucked	60	-29.18	-17.63	-30.47	-28.63
+muted	Guitars & plucked	60	-29.59	-10.52	-29.76	-30.18
+crunch	Guitars & plucked	60	-28.66	-21.38	-30.50	-27.37
+distortion	Guitars & plucked	60	-27.44	-21.75	-28.92	-26.18
+banjo	Guitars & plucked	60	-28.37	-10.13	-28.89	-28.37
+mandolin	Guitars & plucked	60	-28.25	-14.59	-29.09	-27.90
+ukulele	Guitars & plucked	60	-27.90	-14.95	-28.31	-27.91
+harp	Guitars & plucked	60	-30.83	-17.09	-30.76	-30.73
+sitar	Guitars & plucked	60	-28.57	-20.01	-29.93	-27.64
+koto	Guitars & plucked	60	-28.39	-11.90	-28.98	-28.24
+oud	Guitars & plucked	60	-28.70	-15.20	-29.39	-28.46
+dulcimer	Guitars & plucked	60	-28.40	-12.97	-29.10	-28.01
+pizzicato	Strings	60	-29.21	-15.44	-29.27	-29.22
+harpsichord	Keyboards	60	-29.41	-17.11	-30.77	-28.66
+clavinet	Keyboards	60	-29.17	-18.88	-30.21	-28.69
+honkytonk	Keyboards	60	-29.21	-14.03	-31.29	-28.54
+wurlitzer	Keyboards	60	-28.71	-19.76	-30.25	-27.72
+digital	Keyboards	60	-28.78	-19.93	-29.88	-27.95
+toy	Keyboards	60	-29.17	-14.79	-29.96	-28.80
+upright	Basses	36	-26.10	-14.01	-26.47	-26.30
+pick	Basses	36	-23.55	-11.22	-25.76	-22.24
+fretless	Basses	36	-22.92	-10.63	-24.67	-21.69
+slap	Basses	36	-23.07	-12.71	-24.67	-22.11
+kalimba	Mallets & bells	60	-29.22	-18.63	-29.82	-28.94
+marimba	Mallets & bells	60	-29.61	-19.22	-30.07	-29.56
+vibraphone	Mallets & bells	60	-27.66	-16.55	-28.92	-26.71
+xylophone	Mallets & bells	60	-29.18	-16.60	-29.52	-29.32
+glockenspiel	Mallets & bells	72	-28.91	-18.69	-29.65	-28.43
+celesta	Mallets & bells	60	-27.88	-19.86	-28.90	-27.10
+musicbox	Mallets & bells	60	-29.40	-20.05	-30.21	-28.98
+tubular	Mallets & bells	60	-29.28	-16.43	-29.91	-28.77
+steeldrum	Mallets & bells	60	-29.25	-18.01	-29.80	-29.02
+timpani	Mallets & bells	51	-28.48	-16.72	-29.07	-28.23
+violin	Strings	60	-27.70	-16.46	-29.85	-26.16
+viola	Strings	60	-29.71	-18.70	-33.43	-27.54
+cello	Strings	60	-28.60	-15.41	-31.22	-26.90
+contrabass	Strings	51	-28.73	-18.09	-30.82	-27.25
+fiddle	Strings	60	-28.70	-14.99	-30.66	-27.46
+erhu	Strings	60	-29.96	-19.20	-32.44	-28.37
+trumpet	Brass	60	-28.16	-13.16	-31.83	-26.05
+mutedtrumpet	Brass	60	-29.68	-20.74	-31.72	-28.32
+flugelhorn	Brass	60	-30.46	-19.83	-32.72	-28.98
+trombone	Brass	60	-30.63	-18.22	-32.81	-29.21
+horn	Brass	60	-28.59	-18.96	-31.28	-26.89
+tuba	Brass	51	-28.65	-17.95	-30.61	-27.32
+brass	Brass	60	-29.11	-14.45	-31.12	-27.76
+piccolo	Woodwinds	72	-30.09	-22.52	-32.43	-28.57
+recorder	Woodwinds	65	-29.35	-22.97	-31.75	-27.80
+panflute	Woodwinds	60	-29.73	-19.37	-31.88	-28.31
+shakuhachi	Woodwinds	60	-29.48	-17.15	-31.38	-28.21
+whistle	Woodwinds	67	-30.13	-23.02	-32.66	-28.50
+ocarina	Woodwinds	60	-29.60	-22.96	-31.90	-28.07
+clarinet	Woodwinds	60	-29.34	-21.28	-33.37	-27.23
+oboe	Woodwinds	60	-27.40	-16.40	-29.83	-25.83
+englishhorn	Woodwinds	60	-30.15	-20.25	-32.54	-28.62
+bassoon	Woodwinds	60	-30.29	-22.55	-32.47	-28.87
+soprano	Woodwinds	60	-30.00	-17.78	-32.11	-28.59
+alto	Woodwinds	60	-30.27	-18.31	-32.41	-28.85
+tenor	Woodwinds	60	-27.27	-18.15	-29.58	-25.76
+baritone	Woodwinds	60	-29.89	-17.66	-31.77	-28.59
+duduk	Woodwinds	60	-29.78	-19.92	-32.44	-28.07
+bagpipe	Woodwinds	60	-30.11	-18.80	-32.57	-28.48
+harmonica	Woodwinds	60	-29.48	-17.50	-31.78	-27.99
+melodica	Woodwinds	60	-29.80	-18.77	-32.15	-28.27
+accordion	Keyboards	60	-30.40	-18.20	-32.86	-28.90
+bandoneon	Keyboards	60	-30.88	-18.10	-32.85	-29.67
+aahs	Voices	60	-30.91	-19.17	-35.20	-28.92
+oohs	Voices	60	-31.60	-21.99	-33.14	-30.19
+diva	Voices	60	-30.10	-22.29	-32.77	-28.41
+church	Keyboards	60	-30.61	-20.56	-31.62	-29.65
+gospel	Keyboards	60	-29.97	-19.10	-32.08	-28.60
+supersaw	Synths	60	-30.91	-17.17	-33.10	-29.45
+acid	Synths	60	-29.48	-20.07	-31.93	-28.06
+sync	Synths	60	-28.57	-21.24	-30.78	-27.16
+hoover	Synths	60	-28.77	-21.25	-31.09	-27.20
+chip	Synths	60	-29.27	-16.89	-30.75	-28.31
+theremin	Synths	60	-27.39	-20.66	-30.73	-25.38
+stab	Synths	60	-31.16	-23.21	-32.39	-30.41
+synthbrass	Synths	60	-30.86	-23.13	-33.82	-29.11
+synthstrings	Synths	60	-31.28	-19.54	-33.55	-29.64
+glass	Synths	60	-31.67	-22.58	-33.88	-30.10
+sweep	Synths	60	-31.71	-20.42	-34.69	-29.82
+vox	Synths	60	-31.77	-19.47	-33.84	-30.29
+reese	Basses	36	-23.69	-14.93	-26.05	-22.19
+eight	Basses	36	-23.64	-16.99	-25.49	-22.44
+fmbass	Basses	36	-23.22	-11.63	-25.79	-21.63
+wobble	Basses	36	-23.46	-16.93	-26.00	-21.92
+tr808	Drum kits	36	-24.27	-9.06	-25.78	-24.66
+tr909	Drum kits	36	-23.97	-9.05	-24.23	-24.54
+linn	Drum kits	36	-23.86	-8.02	-24.39	-24.35
+electro	Drum kits	36	-24.35	-8.07	-26.43	-24.83
+trapkit	Drum kits	36	-23.80	-7.81	-23.79	-23.98
+dusty	Drum kits	36	-23.08	-8.05	-23.00	-23.18
+rock	Drum kits	36	-26.09	-8.04	-26.73	-26.57
+brushes	Drum kits	36	-27.07	-6.12	-27.67	-28.01
+jazz	Drum kits	36	-26.61	-7.02	-27.36	-27.43
+orchestral	Drum kits	36	-26.65	-5.42	-27.18	-26.77
+industrial	Drum kits	36	-23.20	-14.22	-23.93	-24.15
+congas	Percussion	63	-33.90	-16.55	-34.09	-34.45
+bongos	Percussion	60	-33.17	-13.38	-33.28	-33.58
+timbales	Percussion	65	-33.74	-16.35	-33.99	-34.15
+cowbell	Percussion	56	-37.59	-18.93	-37.53	-38.19
+claves	Percussion	75	-37.07	-20.85	-37.08	-37.54
+woodblock	Percussion	76	-37.22	-15.97	-37.32	-37.63
+guiro	Percussion	73	-37.87	-18.06	-38.33	-37.75
+cabasa	Percussion	69	-37.15	-20.11	-37.33	-37.45
+maracas	Percussion	82	-37.06	-14.52	-37.44	-37.13
+agogo	Percussion	67	-38.35	-22.92	-38.27	-38.96
+triangle	Percussion	81	-37.62	-23.61	-38.05	-37.55
+castanets	Percussion	85	-35.78	-14.90	-36.07	-35.69
+clap	Percussion	39	-37.26	-15.55	-37.44	-37.58
+snap	Percussion	31	-37.73	-15.78	-37.83	-38.06
+sleigh	Percussion	83	-38.34	-22.58	-38.17	-38.91
+cuica	Percussion	79	-34.68	-21.97	-35.05	-34.74
+surdo	Percussion	87	-31.32	-13.80	-31.56	-31.61
+cajon	Percussion	90	-33.16	-13.13	-33.36	-33.43
+djembe	Percussion	93	-33.52	-15.82	-33.87	-33.85
+darbuka	Percussion	96	-34.26	-10.72	-34.32	-34.62
+tabla	Percussion	99	-33.74	-14.61	-33.82	-33.94
+taiko	Percussion	102	-31.62	-12.52	-31.60	-32.25

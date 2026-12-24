@@ -1,0 +1,731 @@
+//! C ABI contract in Sources/CStudio/include/Studio.h. One host writer, one
+//! render thread per device. A score changes ownership exactly once at publish.
+//! The callback exchanges pointers and sends the previous allocation back to
+//! the host. It never waits for a new score or frees a vector or an Arc.
+use crate::mixer::{Clip, Event, Part, Render, Score, Settings, Strip, SLOTS};
+use crate::sampler::{Bank, Zone};
+use crate::stems::{Stems, CAPACITY, DELAY};
+use crate::SOUNDS;
+use std::cell::UnsafeCell;
+use std::ptr::null_mut;
+use std::sync::atomic::{
+    AtomicBool, AtomicPtr, AtomicU32, AtomicU64,
+    Ordering::{AcqRel, Acquire, Relaxed, Release},
+};
+use std::sync::Arc;
+
+pub struct Controls {
+    pub playing: AtomicBool,
+    pub looping: AtomicBool,
+    pub click: AtomicBool,
+    pub position: AtomicU32,
+    pub seek: AtomicU32,
+    pub transport_host: AtomicU64,
+    pub meters: [AtomicU32; SLOTS + 2],
+    pub notes: [AtomicU32; 128],
+}
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            playing: false.into(),
+            looping: true.into(),
+            click: false.into(),
+            position: 0.into(),
+            seek: u32::MAX.into(),
+            transport_host: 0.into(),
+            meters: [const { AtomicU32::new(0) }; SLOTS + 2],
+            notes: [const { AtomicU32::new(0) }; 128],
+        }
+    }
+}
+pub struct Device {
+    controls: Controls,
+    inbox: AtomicPtr<Score>,
+    retired: AtomicPtr<Score>,
+    render: UnsafeCell<Render>,
+}
+// SAFETY: Only the render owner accesses the cell. The host must stop the source
+// before destroying the device and must not run two callbacks on one device.
+unsafe impl Sync for Device {}
+impl Device {
+    fn new(bank: Arc<Bank>) -> Self {
+        Self {
+            controls: Controls::default(),
+            inbox: AtomicPtr::default(),
+            retired: AtomicPtr::default(),
+            render: UnsafeCell::new(Render::new(bank)),
+        }
+    }
+    unsafe fn process(&self, l: &mut [f32], r: &mut [f32]) {
+        self.process_at(l, r, 0);
+    }
+    unsafe fn process_at(&self, l: &mut [f32], r: &mut [f32], host: u64) {
+        self.run(l, r, host, None);
+    }
+    unsafe fn run(
+        &self,
+        l: &mut [f32],
+        r: &mut [f32],
+        host: u64,
+        stems: Option<&mut Stems>,
+    ) -> bool {
+        let render = &mut *self.render.get();
+        if self.retired.load(Acquire).is_null() {
+            let p = self.inbox.swap(null_mut(), AcqRel);
+            if !p.is_null() {
+                let old = render.exchange(Box::from_raw(p));
+                self.retired.store(Box::into_raw(old), Release);
+            }
+        }
+        if stems
+            .as_ref()
+            .is_some_and(|s| s.count() != render.score.parts.len())
+        {
+            return false;
+        }
+        render.process(&self.controls, l, r, host, stems);
+        true
+    }
+    fn collect(&self) {
+        let ptr = self.retired.swap(null_mut(), AcqRel);
+        if !ptr.is_null() {
+            unsafe { drop(Box::from_raw(ptr)) }
+        }
+    }
+    fn publish(&self, next: Box<Score>) {
+        let previous = self.inbox.swap(Box::into_raw(next), AcqRel);
+        if !previous.is_null() {
+            unsafe { drop(Box::from_raw(previous)) }
+        }
+        self.collect();
+    }
+}
+impl Drop for Device {
+    fn drop(&mut self) {
+        self.collect();
+        let p = *self.inbox.get_mut();
+        if !p.is_null() {
+            unsafe { drop(Box::from_raw(p)) }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn orb_bank_create() -> *mut Arc<Bank> {
+    Box::into_raw(Box::new(Arc::new(Bank::default())))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_bank_add(
+    bank: &mut Arc<Bank>,
+    sound: u32,
+    l: *const f32,
+    r: *const f32,
+    n: u32,
+    zones: *const Zone,
+    count: u32,
+) -> bool {
+    let Some(b) = Arc::get_mut(bank) else {
+        return false;
+    };
+    if l.is_null() || zones.is_null() || n == 0 || count == 0 {
+        return false;
+    }
+    b.insert(
+        sound as usize,
+        std::slice::from_raw_parts(l, n as usize),
+        if r.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts(r, n as usize)
+        },
+        std::slice::from_raw_parts(zones, count as usize),
+    )
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_bank_free(b: *mut Arc<Bank>) {
+    drop(Box::from_raw(b));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn orb_clip_create(
+    left: *const f32,
+    right: *const f32,
+    length: u32,
+    start: u32,
+) -> *mut Arc<Clip> {
+    if left.is_null() || length == 0 || length > 115_200_000 || start.checked_add(length).is_none()
+    {
+        return null_mut();
+    }
+    let copy = |pcm| Box::from(std::slice::from_raw_parts(pcm, length as usize));
+    Box::into_raw(Box::new(Arc::new(Clip {
+        left: copy(left),
+        right: (!right.is_null()).then(|| copy(right)),
+        start,
+    })))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_clip_free(c: *mut Arc<Clip>) {
+    drop(Box::from_raw(c));
+}
+#[no_mangle]
+pub extern "C" fn orb_score_create(info: Settings) -> *mut Score {
+    if info.length < 32
+        || !(30.0..=260.).contains(&info.bpm)
+        || info.numerator == 0
+        || info.denominator == 0
+    {
+        return null_mut();
+    }
+    Box::into_raw(Box::new(Score {
+        info,
+        parts: Vec::new(),
+    }))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_score_append(
+    score: &mut Score,
+    strip: Strip,
+    ptr: *const Event,
+    count: u32,
+    points: *const [i16; 2],
+    point_count: u32,
+    clip: *const Arc<Clip>,
+) -> bool {
+    if score.parts.len() >= SLOTS
+        || strip.sound as usize >= SOUNDS.len()
+        || (ptr.is_null() && count > 0)
+        || (points.is_null() && point_count > 0)
+        || count > 32768
+        || point_count > count * 64
+    {
+        return false;
+    }
+    let mut events = if count == 0 {
+        Vec::new()
+    } else {
+        std::slice::from_raw_parts(ptr, count as usize).to_vec()
+    };
+    if events.iter().any(|e| {
+        e.pitch > 127
+            || e.frame >= score.info.length
+            || e.length == 0
+            || e.frame.checked_add(e.length).is_none()
+            || !e.velocity.is_finite()
+            || e.point_count > 64
+            || e.point_start
+                .checked_add(e.point_count)
+                .is_none_or(|end| end > point_count)
+    }) {
+        return false;
+    }
+    let points = if point_count == 0 {
+        Vec::new()
+    } else {
+        std::slice::from_raw_parts(points, point_count as usize).to_vec()
+    };
+    events.sort_by_key(|e| e.frame);
+    score.parts.push(Part {
+        strip,
+        events: events.into(),
+        points: points.into(),
+        clip: clip.as_ref().cloned(),
+    });
+    true
+}
+// Writer-only snapshots own references to immutable event buffers.
+// Fader/solo moves need no per-note work and never touch the render thread.
+#[no_mangle]
+pub extern "C" fn orb_score_snapshot(score: &Score) -> *mut Score {
+    Box::into_raw(Box::new(score.clone()))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_score_reuse(
+    score: &mut Score,
+    strip: Strip,
+    previous: &Score,
+    index: u32,
+    clip: *const Arc<Clip>,
+) -> bool {
+    let Some(part) = previous.parts.get(index as usize) else {
+        return false;
+    };
+    if score.parts.len() >= SLOTS
+        || strip.sound as usize >= SOUNDS.len()
+        || score.info.length != previous.info.length
+        || score.info.bpm != previous.info.bpm
+        || strip.identity != part.strip.identity
+    {
+        return false;
+    }
+    score.parts.push(Part {
+        strip,
+        events: part.events.clone(),
+        points: part.points.clone(),
+        clip: clip.as_ref().cloned(),
+    });
+    true
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_score_free(ptr: *mut Score) {
+    drop(Box::from_raw(ptr));
+}
+#[no_mangle]
+pub extern "C" fn orb_device_create(bank: &Arc<Bank>) -> *mut Device {
+    Box::into_raw(Box::new(Device::new(bank.clone())))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_device_free(d: *mut Device) {
+    drop(Box::from_raw(d));
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_publish(d: &Device, p: *mut Score) {
+    d.publish(Box::from_raw(p));
+}
+#[no_mangle]
+pub extern "C" fn orb_collect(d: &Device) {
+    d.collect();
+}
+#[no_mangle]
+pub extern "C" fn orb_play(d: &Device, v: bool) {
+    d.controls.playing.store(v, Release)
+}
+#[no_mangle]
+pub extern "C" fn orb_playing(d: &Device) -> bool {
+    d.controls.playing.load(Acquire)
+}
+#[no_mangle]
+pub extern "C" fn orb_loop(d: &Device, v: bool) {
+    d.controls.looping.store(v, Release)
+}
+#[no_mangle]
+pub extern "C" fn orb_click(d: &Device, v: bool) {
+    d.controls.click.store(v, Release)
+}
+#[no_mangle]
+pub extern "C" fn orb_seek(d: &Device, v: u32) {
+    d.controls.transport_host.store(0, Release);
+    d.controls.seek.store(v, Release)
+}
+#[no_mangle]
+pub extern "C" fn orb_transport_host(d: &Device) -> u64 {
+    d.controls.transport_host.load(Acquire)
+}
+#[no_mangle]
+pub extern "C" fn orb_position(d: &Device) -> u32 {
+    let s = d.controls.seek.load(Acquire);
+    if s != u32::MAX {
+        s
+    } else {
+        d.controls.position.load(Acquire)
+    }
+}
+#[no_mangle]
+pub extern "C" fn orb_meter(d: &Device, index: u32) -> f32 {
+    d.controls
+        .meters
+        .get(index as usize)
+        .map(|p| f32::from_bits(p.swap(0, Relaxed)))
+        .unwrap_or(0.)
+}
+#[no_mangle]
+pub extern "C" fn orb_key(d: &Device, sound: u32, key: u32, velocity: u32, samples: bool) {
+    if sound as usize >= SOUNDS.len() || key >= 128 {
+        return;
+    }
+    let v = if velocity == 0 {
+        1
+    } else {
+        (1 << 24) | (sound << 8) | velocity.min(127) | ((samples as u32) << 16)
+    };
+    d.controls.notes[key as usize].store(v, Release)
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_render(d: &Device, l: *mut f32, r: *mut f32, n: u32) {
+    let n = n as usize;
+    if n == 0 {
+        return;
+    }
+    d.process(
+        std::slice::from_raw_parts_mut(l, n),
+        std::slice::from_raw_parts_mut(r, n),
+    );
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_render_at(d: &Device, l: *mut f32, r: *mut f32, n: u32, host: u64) {
+    if n == 0 {
+        return;
+    }
+    d.process_at(
+        std::slice::from_raw_parts_mut(l, n as usize),
+        std::slice::from_raw_parts_mut(r, n as usize),
+        host,
+    );
+}
+#[no_mangle]
+pub extern "C" fn orb_latency() -> u32 {
+    DELAY as u32
+}
+
+#[no_mangle]
+pub extern "C" fn orb_stems_create(tracks: u32) -> *mut Stems {
+    if !(1..=SLOTS).contains(&(tracks as usize)) {
+        return null_mut();
+    }
+    Box::into_raw(Box::new(Stems::new(tracks as usize)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_stems_free(tap: *mut Stems) {
+    if !tap.is_null() {
+        drop(Box::from_raw(tap));
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_stems_render(d: &Device, tap: &mut Stems, n: u32) -> bool {
+    let n = n as usize;
+    if !(1..=CAPACITY).contains(&n) {
+        return false;
+    }
+    tap.clear_block(n);
+    let mut l = [0.; CAPACITY];
+    let mut r = [0.; CAPACITY];
+    d.run(&mut l[..n], &mut r[..n], 0, Some(tap))
+}
+#[no_mangle]
+pub extern "C" fn orb_stems_channel(tap: &Stems, index: u32, right: bool) -> *const f32 {
+    tap.read(index as usize, right)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    // Count heap operations exclusively on the current render test thread.
+    // Other tests and their host-side score construction may run concurrently.
+    struct HeapProbe;
+    thread_local! {
+        static WATCH: Cell<bool> = const { Cell::new(false) };
+        static COUNT: Cell<usize> = const { Cell::new(0) };
+    }
+    #[global_allocator]
+    static ALLOCATOR: HeapProbe = HeapProbe;
+    fn mark() {
+        if WATCH.get() {
+            COUNT.set(COUNT.get() + 1);
+        }
+    }
+    unsafe impl GlobalAlloc for HeapProbe {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            mark();
+            System.alloc(layout)
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            mark();
+            System.dealloc(ptr, layout);
+        }
+    }
+
+    #[test]
+    fn callback_uses_no_heap_for_any_voice_or_transport_change() {
+        let dev = Device::new(Arc::default());
+        let mut left = [0.; 512];
+        let mut right = left;
+        COUNT.set(0);
+        for id in 0..SOUNDS.len() as u32 {
+            let mut score = song(id);
+            let part = &mut score.parts[0];
+            part.points = Arc::from([[0, 105], [48, 112], [-33, 78]]);
+            Arc::make_mut(&mut part.events)[0].point_count = 3;
+            part.strip.phaser = 0.6;
+            part.strip.rotary = 0.5;
+            dev.publish(score);
+            orb_seek(&dev, 0);
+            orb_play(&dev, true);
+            orb_key(&dev, id, 62, 68, false);
+            WATCH.set(true);
+            for _ in 0..6 {
+                unsafe { dev.process(&mut left, &mut right) }
+            }
+            orb_play(&dev, false);
+            orb_key(&dev, id, 62, 0, false);
+            unsafe { dev.process(&mut left, &mut right) }
+            WATCH.set(false);
+            assert_eq!(
+                COUNT.get(),
+                0,
+                "unexpected heap activity on instrument {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn quietest_grand_piano_key_is_not_note_off() {
+        let dev = Device::new(Arc::default());
+        orb_key(&dev, 0, 60, 1, false);
+        assert!(dev.controls.notes[60].load(Relaxed) > 1);
+        orb_key(&dev, 0, 60, 0, false);
+        assert_eq!(dev.controls.notes[60].load(Relaxed), 1);
+    }
+
+    #[test]
+    fn invalid_curve_is_refused_before_publish() {
+        let mut s = song(0);
+        let mut note = s.parts[0].events[0];
+        note.point_start = u32::MAX;
+        note.point_count = 2;
+        let points = [[0i16, 100]; 2];
+        assert!(!unsafe {
+            orb_score_append(
+                &mut s,
+                Strip::default(),
+                &note,
+                1,
+                points.as_ptr(),
+                2,
+                std::ptr::null(),
+            )
+        });
+        assert_eq!(s.parts.len(), 1);
+    }
+    #[test]
+    fn seeking_does_not_resurrect_a_previous_soundboard() {
+        for sound in [
+            crate::Sound::Grand,
+            crate::Sound::Gospel,
+            crate::Sound::Crunch,
+        ] {
+            let dev = Device::new(Arc::default());
+            let mut lead = song(sound as u32);
+            lead.info.length = 60000;
+            Arc::make_mut(&mut lead.parts[0].events)[1].length = 12000;
+            dev.publish(lead);
+            orb_play(&dev, true);
+            let mut l = [0.; 2048];
+            let mut r = l;
+            unsafe { dev.process(&mut l, &mut r) };
+            assert!(l.iter().any(|x| x.abs() > 0.0001));
+            let previous = [l[2047], r[2047]];
+            orb_seek(&dev, 35000);
+            unsafe { dev.process(&mut l, &mut r) };
+            assert_eq!(previous, [l[0], r[0]]);
+            assert!(l[144..].iter().chain(&r[144..]).all(|x| x.abs() < 1e-8));
+        }
+    }
+
+    #[test]
+    fn clock_follows_first_sample_of_play_and_seek() {
+        let dev = Device::new(Arc::default());
+        dev.publish(song(crate::Sound::Grand as u32));
+        orb_play(&dev, true);
+        let mut l = [0.; 256];
+        let mut r = l;
+        unsafe { dev.process_at(&mut l, &mut r, 123) };
+        assert_eq!(orb_transport_host(&dev), 123);
+        unsafe { dev.process_at(&mut l, &mut r, 456) };
+        assert_eq!(orb_transport_host(&dev), 123);
+        orb_seek(&dev, 797);
+        assert_eq!(orb_transport_host(&dev), 0);
+        unsafe { dev.process_at(&mut l, &mut r, 567) };
+        assert_eq!(orb_transport_host(&dev), 567);
+        assert_eq!(orb_position(&dev), 797 + 256);
+    }
+    #[test]
+    fn stop_declicks_across_short_callbacks() {
+        let dev = Device::new(Arc::default());
+        dev.publish(song(crate::Sound::Grand as u32));
+        orb_play(&dev, true);
+        let mut l = [0.; 2048];
+        let mut r = l;
+        unsafe { dev.process(&mut l, &mut r) };
+        let before = l[2047];
+        assert!(before.abs() > 1e-6);
+        orb_play(&dev, false);
+        for (a, b) in l.chunks_mut(32).zip(r.chunks_mut(32)) {
+            unsafe { dev.process(a, b) };
+        }
+        assert_eq!(before, l[0]);
+        assert!(l[..144].windows(2).all(|p| p[0].abs() >= p[1].abs()));
+        assert!(l[144..].iter().all(|v| *v == 0.));
+    }
+
+    #[test]
+    fn reordering_tracks_preserves_sustains() {
+        fn run(reorder: bool) -> Vec<f32> {
+            let dev = Device::new(Arc::default());
+            let pair = |swap| {
+                let mut a = song(crate::Sound::Grand as u32);
+                a.parts[0].strip.identity = 78;
+                let mut other = song(crate::Sound::Gospel as u32);
+                other.parts[0].strip.identity = 23;
+                a.parts.append(&mut other.parts);
+                if swap {
+                    a.parts.reverse();
+                }
+                a
+            };
+            dev.publish(pair(false));
+            orb_play(&dev, true);
+            let mut l = [0.; 1251];
+            let mut r = l;
+            unsafe { dev.process(&mut l, &mut r) };
+            dev.publish(pair(reorder));
+            unsafe { dev.process(&mut l, &mut r) };
+            l.to_vec()
+        }
+        let a = run(false);
+        let b = run(true);
+        assert!(a.iter().any(|x| x.abs() > 0.01));
+        assert_eq!(a, b);
+    }
+
+    fn song(sound: u32) -> Box<Score> {
+        let mut s = Box::<Score>::default();
+        s.info.length = 2387;
+        s.parts.push(Part {
+            strip: Strip {
+                sound,
+                ..Strip::default()
+            },
+            events: Arc::from([
+                Event {
+                    point_start: 0,
+                    point_count: 0,
+                    frame: 13,
+                    pitch: 65,
+                    length: 1731,
+                    velocity: 0.87,
+                    seed: 1,
+                },
+                Event {
+                    point_start: 0,
+                    point_count: 0,
+                    frame: 876,
+                    pitch: 70,
+                    length: 1478,
+                    velocity: 0.76,
+                    seed: 2,
+                },
+            ]),
+            points: Arc::from([]),
+            clip: None,
+        });
+        s
+    }
+    #[test]
+    fn offline_tap_shares_the_bus_envelope_without_printing_dry_audio_to_fx() {
+        let device = Device::new(Arc::new(Bank::default()));
+        let mut score = song(crate::Sound::Lead as u32);
+        for id in 1..18 {
+            let other = song(crate::Sound::Lead as u32);
+            let mut strip = other.parts.into_iter().next().unwrap();
+            strip.strip.identity = id;
+            score.parts.push(strip);
+        }
+        // Identical voices drive the linked compressor and limiter. With all
+        // sends closed, the shared return should null even in gain reduction.
+        for part in &mut score.parts {
+            part.strip.reverb = 0.;
+            part.strip.delay = 0.;
+            part.strip.level = 1.0;
+        }
+        let count = score.parts.len();
+        device.publish(score);
+        orb_play(&device, true);
+        let mut tap = Stems::new(count);
+        let mut bad = Stems::new(count - 1);
+        assert!(orb_stems_create(0).is_null());
+        assert!(orb_stems_create(65).is_null());
+        assert!(orb_stems_channel(&tap, 19, false).is_null());
+        assert!(!unsafe { orb_stems_render(&device, &mut bad, 97) });
+        assert!(!unsafe { orb_stems_render(&device, &mut tap, 4097) });
+        let mut maximum = 0.0_f32;
+        let mut residual = 0.0_f32;
+        for _ in 0..4 {
+            for n in [37usize, 4096, 289, 353, 1, 293] {
+                assert!(unsafe { orb_stems_render(&device, &mut tap, n as u32) });
+                for side in [true, false] {
+                    let one = unsafe { std::slice::from_raw_parts(tap.read(0, side), n) };
+                    let wet = unsafe { std::slice::from_raw_parts(tap.read(count, side), n) };
+                    for (x, w) in one.iter().zip(wet) {
+                        maximum = maximum.max(x.abs());
+                        residual = residual.max(w.abs());
+                    }
+                }
+            }
+        }
+        assert!(maximum > 0.01 && maximum < 0.05, "one lane {maximum}");
+        assert!(residual < 1e-6, "unexpected FX signal {residual}");
+    }
+
+    #[test]
+    fn cached_pattern_can_outlive_the_previous_score() {
+        let original = song(crate::Sound::Grand as u32);
+        let mut next = Box::<Score>::default();
+        let strip = Strip {
+            level: 0.21,
+            ..original.parts[0].strip
+        };
+        unsafe {
+            assert!(!orb_score_reuse(&mut next, strip, &original, 0, null_mut()));
+            next.info = original.info;
+            assert!(orb_score_reuse(&mut next, strip, &original, 0, null_mut()));
+        }
+        assert!(Arc::ptr_eq(
+            &next.parts[0].events,
+            &original.parts[0].events
+        ));
+        assert_eq!(next.parts[0].strip.level, 0.21);
+        drop(original);
+        assert_eq!(next.parts[0].events[0].pitch, 65);
+    }
+    #[test]
+    fn block_size_does_not_change_the_timeline() {
+        fn run(chunk: usize) -> Vec<f32> {
+            let dev = Device::new(Arc::default());
+            dev.publish(song(2));
+            orb_play(&dev, true);
+            let mut l = vec![0.; 11456];
+            let mut r = l.clone();
+            for (x, y) in l.chunks_mut(chunk).zip(r.chunks_mut(chunk)) {
+                unsafe {
+                    dev.process(x, y);
+                }
+            }
+            assert_eq!(orb_position(&dev), 11456 % 2387);
+            assert!(l.iter().all(|v| v.is_finite()) && l.iter().any(|v| v.abs() > 0.01));
+            l
+        }
+        let x = run(127);
+        let y = run(512);
+        let delta = x
+            .iter()
+            .zip(y)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0., f32::max);
+        assert!(delta < 0.00001, "{delta}");
+    }
+    #[test]
+    fn concurrent_exchange_and_transport() {
+        let dev = Device::new(Arc::default());
+        orb_play(&dev, true);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for i in 0..2500 {
+                    dev.publish(song(i % 142));
+                    if i % 7 == 0 {
+                        orb_seek(&dev, i * 9)
+                    }
+                    orb_key(&dev, 0, 45, if i % 3 == 0 { 0 } else { 77 }, false)
+                }
+            });
+            for _ in 0..500 {
+                let mut l = [0.; 137];
+                let mut r = l;
+                unsafe { dev.process(&mut l, &mut r) };
+                assert!(l.iter().all(|v| v.is_finite() && v.abs() < 1.));
+            }
+        });
+    }
+}

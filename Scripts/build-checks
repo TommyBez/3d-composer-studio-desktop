@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+Scripts/engine
+# Keep ScreenCaptureKit, synthetic input and the control driver in a
+# separate optimized executable. The installed app contains none of them.
+Scripts/swift-local build --scratch-path .build/inspection -c release \
+    --product Orbita -Xswiftc -DORBITA_BUNDLE -Xswiftc -DORBITA_VALIDATION

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# Keep the portable sources in Resources. The host SDK compiles them locally.
+dest=.build/Models
+mkdir -p "$dest"
+key=$( { shasum -a 256 Resources/Models/*.mlpackage/{Manifest.json,Data/com.apple.CoreML/model.mlmodel,Data/com.apple.CoreML/weights/weight.bin}; shasum -a 256 "$(xcrun --find coremlcompiler)"; } | shasum -a 256 | cut -d' ' -f1)
+if [[ ! -e "$dest/$key" ]]; then
+    tmp=$(mktemp -d "$dest/staging.XXXXXX")
+    for package in Resources/Models/*.mlpackage; do
+        xcrun coremlcompiler compile "$package" "$tmp" >&2
+    done
+    if [[ ! -e "$dest/$key" ]]; then mv "$tmp" "$dest/$key"; fi
+fi
+for name in SwiftF0 Silero; do
+    test -s "$dest/$key/$name.mlmodelc/coremldata.bin"
+done
+printf '%s\n' "$key"

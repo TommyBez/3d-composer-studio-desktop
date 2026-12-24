@@ -1,0 +1,116 @@
+{
+  "repository": "FluidInference/parakeet-tdt-0.6b-v3-coreml",
+  "revision": "7dd20fe6b1797d35f5e3307e8b1732d9a178edfe",
+  "entries": [
+    {
+      "file": "Decoder.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "4238c4e81ecd0dc94bd7dfbb60f7e2cc824107c1ffe0387b8607b72833dba350"
+    },
+    {
+      "file": "Decoder.mlmodelc/coremldata.bin",
+      "bytes": 554,
+      "sha256": "18647af085d87bd8f3121c8a9b4d4564c1ede038dab63d295b4e745cf2d7fb99"
+    },
+    {
+      "file": "Decoder.mlmodelc/metadata.json",
+      "bytes": 3427,
+      "sha256": "a39e93cd8371b8ded92635c7804fcd0590f0d1dd9415c6d19a0484be073077d9"
+    },
+    {
+      "file": "Decoder.mlmodelc/model.mil",
+      "bytes": 13110,
+      "sha256": "ef2a0a281695398a62fde86ac269c68f73d5b578d7ed3b31f2ba91a2d1ea1f35"
+    },
+    {
+      "file": "Decoder.mlmodelc/weights/weight.bin",
+      "bytes": 23604992,
+      "sha256": "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41"
+    },
+    {
+      "file": "JointDecisionv3.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "26def4bf73dd56d29dee21c8ef97cb8969e62f6120ed1adc91e46828e2737b6c"
+    },
+    {
+      "file": "JointDecisionv3.mlmodelc/coremldata.bin",
+      "bytes": 521,
+      "sha256": "f5fc08b741400f0088492c9e839418b1e18522f19cba28d361dd030c5f398342"
+    },
+    {
+      "file": "JointDecisionv3.mlmodelc/metadata.json",
+      "bytes": 3453,
+      "sha256": "d9307211b9a37e0f0ac260c7660b1571a3de25841035cfdf9b58fd40425f890f"
+    },
+    {
+      "file": "JointDecisionv3.mlmodelc/model.mil",
+      "bytes": 11775,
+      "sha256": "be60732943389a047175111a83f8839f3eb39d4803adafa828a0871b2f39818d"
+    },
+    {
+      "file": "JointDecisionv3.mlmodelc/weights/weight.bin",
+      "bytes": 12642764,
+      "sha256": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e"
+    },
+    {
+      "file": "Melspectrogram_15s.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "69c14cb1c88f889264d81aaf34d927afd46a1fab42b762e2ca506e496f2b0f6b"
+    },
+    {
+      "file": "Melspectrogram_15s.mlmodelc/coremldata.bin",
+      "bytes": 400,
+      "sha256": "7bf5c6d29eefd6aca3a2775848fc13d169db0d2a399fc42f0d41505403de0c98"
+    },
+    {
+      "file": "Melspectrogram_15s.mlmodelc/metadata.json",
+      "bytes": 2804,
+      "sha256": "e0fc4bcf17db5af6dca795dfbd90b732d55696dd2288986b68ec6660736a1973"
+    },
+    {
+      "file": "Melspectrogram_15s.mlmodelc/model.mil",
+      "bytes": 26279,
+      "sha256": "04ebc64c7b86c7943d2cf229cc4cc1f408b2df805fe5402976efbd225a6a660a"
+    },
+    {
+      "file": "Melspectrogram_15s.mlmodelc/weights/weight.bin",
+      "bytes": 592384,
+      "sha256": "023c2303b7c3a1fafed92fc6ec46c1d43a48c0bbcdf33d6441d383a61747734c"
+    },
+    {
+      "file": "ParakeetEncoder_15s.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "d9bc0e8a2ff995d47f651409dfe813571e2772292f22900a0c1c89cb62225ec3"
+    },
+    {
+      "file": "ParakeetEncoder_15s.mlmodelc/coremldata.bin",
+      "bytes": 387,
+      "sha256": "97d19e4d07164239ad1e566d4a6067c05d794996d6152f18b2dd75ac86bfc221"
+    },
+    {
+      "file": "ParakeetEncoder_15s.mlmodelc/metadata.json",
+      "bytes": 2765,
+      "sha256": "40a202949fd8da3c2d415b77269b9fef4b1c07c31774a0a64f194c66cb0b1fc0"
+    },
+    {
+      "file": "ParakeetEncoder_15s.mlmodelc/model.mil",
+      "bytes": 957827,
+      "sha256": "60f65755f7f3e8e6ae51d842d2700a7578d456605d39d28663e89844e5b56eb3"
+    },
+    {
+      "file": "ParakeetEncoder_15s.mlmodelc/weights/weight.bin",
+      "bytes": 445187200,
+      "sha256": "fcf39b6d2ff41c623e5ec8c21fdca06100fc390adbbc926fa767d9fbaf35866d"
+    },
+    {
+      "file": "config.json",
+      "bytes": 475,
+      "sha256": "97f19ecccd0fdc730d76fb918090fa8bc64bce8ea4ad43715d5e9c2c7350db66"
+    },
+    {
+      "file": "parakeet_v3_vocab.json",
+      "bytes": 151122,
+      "sha256": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
+    }
+  ]
+}
