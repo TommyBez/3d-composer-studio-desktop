@@ -1,9 +1,15 @@
 import Foundation
 
-/// Standard MIDI Files. Preserve a named, editable part per strip and put tempo,
-/// time signature and chord markers in the conductor track.
 package enum MIDI {
+    package static let fileExtensions = ["mid", "midi"]
+    static let header = Array("MThd".utf8)
+    private static let chunk = Array("MTrk".utf8)
+    /// Marks the text event that names the exact instrument of a part.
+    private static let tag = "Orbita/"
     private static let ppq = 960
+    private static let tick = 1 / Double(ppq)
+    private static let wheelPerCent = 8192 / Double(Expression.centsRange.upperBound)
+    private static let maxPressure = Double(Expression.pressureRange.upperBound)
     private struct Event {
         let tick, order: Int
         let data: [UInt8]
@@ -34,7 +40,7 @@ package enum MIDI {
         let parts = score.tracks.filter { !$0.isAudio && !$0.notes.isEmpty }
         guard !parts.isEmpty else { throw StudioError.message("The project has no MIDI notes to export.") }
         let end = Int((score.beats * Double(ppq)).rounded())
-        var bytes = Array("MThd".utf8) + [0, 0, 0, 6, 0, 1] + encoded(1 + parts.count, 2) + encoded(ppq, 2)
+        var bytes = header + [0, 0, 0, 6, 0, 1] + encoded(1 + parts.count, 2) + encoded(ppq, 2)
         func track(_ events: [Event]) {
             var out = [UInt8]()
             var t = 0
@@ -44,7 +50,7 @@ package enum MIDI {
                 t = event.tick
             }
             out += vlq(max(0, end - t)) + [0xff, 0x2f, 0]
-            bytes += Array("MTrk".utf8) + encoded(out.count, 4)
+            bytes += chunk + encoded(out.count, 4)
             bytes += out
         }
         let tempo = Int((60_000_000 / score.bpm).rounded())
@@ -71,7 +77,7 @@ package enum MIDI {
             if !drum { pitchedIndex += 1 }
             var events = [
                 Event(0, 0, string(3, t.name)),
-                Event(0, 1, string(4, "Orbita/" + t.sound)),
+                Event(0, 1, string(4, tag + t.sound)),
                 Event(0, 2, [0xff, 0x21, 1, UInt8(portIndex)]),
                 Event(0, 3, [0xc0 | channel, UInt8(t.instrument.gm.clamped(0, 127))]),
                 Event(0, 4, [0xb0 | channel, 7, UInt8((127 * t.level).rounded())]),
@@ -82,7 +88,10 @@ package enum MIDI {
             let hasCurves = performed && !drum && t.notes.contains { $0.expression != nil }
             let mono = hasCurves && zip(t.notes, t.notes.dropFirst()).allSatisfy { $0.end <= $1.at + 0.00001 }
             if mono {
-                for (control, value) in [(101, 0), (100, 0), (6, 2), (38, 0), (101, 127), (100, 127)] {
+                for (control, value) in [
+                    (101, 0), (100, 0), (6, Int(Expression.centsRange.upperBound) / 100), (38, 0), (101, 127),
+                    (100, 127),
+                ] {
                     events.append(Event(0, 6, [0xb0 | channel, UInt8(control), UInt8(value)]))
                 }
             }
@@ -94,8 +103,8 @@ package enum MIDI {
                 if mono, let curve = n.expression {
                     for (i, p) in curve.enumerated() {
                         let time = start + (stop - start - 1) * i / (curve.count - 1)
-                        let wheel = (8192 + Int((Double(p.cents) * 40.96).rounded())).clamped(0, 16383)
-                        let expression = Int((Double(p.pressure) * 127 / 140).rounded()).clamped(0, 127)
+                        let wheel = (8192 + Int((Double(p.cents) * wheelPerCent).rounded())).clamped(0, 16383)
+                        let expression = Int((Double(p.pressure) * 127 / maxPressure).rounded()).clamped(0, 127)
                         events.append(Event(time, 12, [0xe0 | channel, UInt8(wheel & 127), UInt8(wheel >> 7)]))
                         events.append(Event(time, 12, [0xb0 | channel, 11, UInt8(expression)]))
                     }
@@ -160,7 +169,7 @@ package enum MIDI {
 
         mutating func gesture(_ beat: Double) {
             guard on.count == 1 else { return }
-            let point = Expression(cents: bend, pressure: pressure ?? 100)
+            let point = Expression(cents: bend, pressure: pressure ?? Expression.neutral.pressure)
             if let last = curve.last, last.at == beat {
                 curve[curve.count - 1].value = point
             } else if curve.count < 512 {
@@ -187,14 +196,14 @@ package enum MIDI {
             }
             held.remove(key)
             on.removeValue(forKey: key)
-            var note = Note(start, key, max(1.0 / 960, beat - start), vel)
+            var note = Note(start, key, max(MIDI.tick, beat - start), vel)
             if on.isEmpty && !curve.isEmpty && (curve.count > 1 || curve[0].value.cents != 0 || pressure != nil) {
-                let count = min(64, max(2, curve.count))
+                let count = min(Expression.maxPoints, max(2, curve.count))
                 var points = [Expression]()
                 var index = 0
                 for i in 0..<count {
                     let time = start + note.length * Double(i) / Double(count - 1)
-                    while index + 1 < curve.count && curve[index + 1].at <= time + 1.0 / 960 { index += 1 }
+                    while index + 1 < curve.count && curve[index + 1].at <= time + MIDI.tick { index += 1 }
                     points.append(curve[index].value)
                 }
                 note.expression = points
@@ -203,19 +212,18 @@ package enum MIDI {
             notes.append(note)
         }
     }
-    /// Read PPQ, running status and simultaneous channels. Deliberately reject
-    /// SMPTE and format 2 sequences instead of silently shifting musical time.
+    /// SMPTE divisions and the independent sequences of format 2 have no common musical time, so both are refused.
     package static func decode(_ file: Data, title: String = "Imported MIDI") throws -> Session {
         guard file.count <= 64_000_000 else { throw StudioError.message("Choose a MIDI file up to 64 MB.") }
         var input = Reader(file)
-        guard try input.int(4) == 0x4d54_6864 else { throw invalid }
+        guard try input.take(4).elementsEqual(header) else { throw invalid }
         let size = try input.int(4)
         guard size >= 6, try input.int(2) <= 1 else { throw invalid }
         let number = try input.int(2)
         let division = try input.int(2)
         guard (1...256).contains(number), division > 0 && division < 0x8000 else { throw invalid }
         _ = try input.take(size - 6)
-        var storedTitle = String(title.prefix(160))
+        var storedTitle = String(title.prefix(Session.maxTitle))
         var tempo: Double?
         var meter: Meter?
         var markers = [Int: String]()
@@ -223,7 +231,7 @@ package enum MIDI {
         var maxTime = 0.0
         var noteCount = 0
         for index in 0..<number {
-            guard try input.int(4) == 0x4d54_726b else { throw invalid }
+            guard try input.take(4).elementsEqual(chunk) else { throw invalid }
             let length = try input.int(4)
             guard length <= input.limit - input.offset else { throw invalid }
             input.limit = input.offset + length
@@ -235,7 +243,9 @@ package enum MIDI {
             while input.offset < input.limit {
                 tick += try input.delta()
                 let time = Double(tick) / Double(division)
-                guard time <= 4096.0001 else { throw StudioError.message("The MIDI sequence exceeds 128 bars.") }
+                guard time <= Session.maxBeats + 0.0001 else {
+                    throw StudioError.message("The MIDI sequence exceeds \(Session.maxBars) bars.")
+                }
                 maxTime = max(maxTime, time)
                 var status = try input.int()
                 if status < 0x80 {
@@ -261,9 +271,9 @@ package enum MIDI {
                     } else if count <= 1024 && [3, 4, 6].contains(type) {
                         let value = String(decoding: payload, as: UTF8.self)
                             .trimmingCharacters(in: .whitespacesAndNewlines)
-                        if type == 3 { name = String(value.prefix(128)) }
-                        if type == 4 && value.hasPrefix("Orbita/") {
-                            instrument = Catalog.byID[String(value.dropFirst(7))]
+                        if type == 3 { name = String(value.prefix(Track.maxName)) }
+                        if type == 4 && value.hasPrefix(tag) {
+                            instrument = Catalog.byID[String(value.dropFirst(tag.count))]
                         }
                         if type == 6, (try? Chord(value)) != nil { markers[tick] = value }
                     }
@@ -286,7 +296,9 @@ package enum MIDI {
                 case 8, 9:
                     if kind == 9 && value > 0 {
                         noteCount += 1
-                        if noteCount > 131072 { throw StudioError.message("The MIDI file has too many notes.") }
+                        if noteCount > Session.maxTotalNotes {
+                            throw StudioError.message("The MIDI file has too many notes.")
+                        }
                         channels[ch, default: Channel()].start(key, value, time)
                     } else {
                         channels[ch, default: Channel()].release(key, time)
@@ -295,13 +307,14 @@ package enum MIDI {
                     if key == 7 { channels[ch, default: Channel()].level = Double(value) / 127 }
                     if key == 10 { channels[ch, default: Channel()].pan = Double(value) / 127 }
                     if key == 11 {
-                        channels[ch, default: Channel()].pressure = Int16((Double(value) * 140 / 127).rounded())
+                        channels[ch, default: Channel()].pressure = Int16(
+                            (Double(value) * maxPressure / 127).rounded())
                         channels[ch, default: Channel()].gesture(time)
                     }
                     if key == 64 { channels[ch, default: Channel()].sustain(value >= 64, time) }
                 case 14:
                     channels[ch, default: Channel()].bend = Int16(
-                        (Double((value << 7) + key - 8192) / 40.96).rounded())
+                        (Double((value << 7) + key - 8192) / wheelPerCent).rounded())
                     channels[ch, default: Channel()].gesture(time)
                 case 12 where channels[ch]?.notes.isEmpty ?? true: channels[ch, default: Channel()].program = key
                 default: break
@@ -331,7 +344,9 @@ package enum MIDI {
         guard !parts.isEmpty else { throw StudioError.message("No playable MIDI notes found.") }
         let signature = meter ?? Meter()
         let bars = max(1, Int(ceil(maxTime / signature.bar - 0.0000001)))
-        guard bars <= Session.maxBars else { throw StudioError.message("Import at most 128 bars at once.") }
+        guard bars <= Session.maxBars else {
+            throw StudioError.message("Import at most \(Session.maxBars) bars at once.")
+        }
         var chord = "C"
         let chords = (0..<bars)
             .map { i in

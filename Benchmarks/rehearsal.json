@@ -1,0 +1,13 @@
+[
+  {"voice": "Samantha", "prompt": "Create a disco loop at one hundred and twenty-two beats per minute. D minor seven for two bars, F major seven, then G. Start with syncopated synth chords only."},
+  {"voice": "Daniel", "prompt": "Switch to an organ with a Leslie and a phaser."},
+  {"voice": "Alice", "prompt": "Aggiungi un basso elettrico sincopato che segua gli accordi."},
+  {"voice": "Samantha", "prompt": "Make the bass line sound more like a live player, with slides and ghost notes."},
+  {"voice": "Alice", "prompt": "Ora voglio aggiungere un pianoforte house. Ti canto io il ritmo."},
+  {"voice": "Daniel", "prompt": "Add a sparkling arpeggio over the top."},
+  {"voice": "Alice", "prompt": "Aggiungi un tamburello con accenti in levare."},
+  {"voice": "Samantha", "prompt": "I want to sing a lead line."},
+  {"voice": "Daniel", "prompt": "Add an acoustic drum kit, a tight disco groove and a little fill at the turnaround."},
+  {"voice": "Alice", "prompt": "Ora vorrei registrare la mia voce."},
+  {"voice": "Samantha", "prompt": "Make the vocal sound higher and brighter with a little reverb."}
+]

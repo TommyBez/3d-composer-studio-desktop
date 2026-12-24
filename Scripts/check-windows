@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=Scripts/bundling
+source Scripts/bundling
 if [[ ! -x .build/inspection/release/Orbita || ! -x .build/release/StudioLab ]]; then
     echo "Build the test tools first with make checks." >&2; exit 64
 fi
@@ -11,21 +13,16 @@ source_app=dist/Orbita.app
 codesign --verify --deep --strict "$source_app"
 python3 Scripts/check_bundle.py "$source_app"
 stage=$(mktemp -d .build/inspection/runtime.XXXXXX)
-clean_runtime() {
-    python3 -c 'from pathlib import Path; import shutil,sys; p=Path(sys.argv[1]); assert p.parent==Path(".build/inspection") and p.name.startswith("runtime.") and not p.is_symlink(); shutil.rmtree(p)' "$stage"
-}
-trap clean_runtime EXIT
+trap 'discard "$stage"' EXIT
 contents="$stage/Orbita.app/Contents"
-mkdir -p "$contents/MacOS"
+mkdir -p "$contents"
 cp -R "$source_app/Contents/Resources" "$contents/"
 cp "$source_app/Contents/Info.plist" "$contents/"
 plutil -replace CFBundleIdentifier -string studio.orbita.verification "$contents/Info.plist"
 plutil -remove CFBundleDocumentTypes "$contents/Info.plist"
 plutil -remove UTExportedTypeDeclarations "$contents/Info.plist"
+sign_app "$stage/Orbita.app" .build/inspection/release/Orbita
 exe="$contents/MacOS/Orbita"
-xcrun strip -S -x -no_code_signature_warning -o "$exe" .build/inspection/release/Orbita
-codesign --force --sign - --timestamp=none "$stage/Orbita.app"
-codesign --verify --deep --strict "$stage/Orbita.app"
 case "${1:-}" in
     --present) "$exe" --inspect-ui --profile --present; exit 0 ;;
     --profile) "$exe" --inspect-ui --profile; exit 0 ;;

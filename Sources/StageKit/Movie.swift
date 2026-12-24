@@ -3,12 +3,14 @@ import Foundation
 import Music
 
 package enum Movie {
+    package static let sizes: [(label: String, width: Int)] = [("720p", 1280), ("1080p", 1920), ("4K", 3840)]
+    package static let frameRates = [24, 30, 60]
     private static let failed = StudioError.message("Could not encode the movie. Check available disk space.")
-    private static let rate = CMTimeScale(48000)
+    private static let rate = CMTimeScale(Session.rate)
 
     private static func pcmDescription() throws -> CMAudioFormatDescription {
         var asbd = AudioStreamBasicDescription(
-            mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,
+            mSampleRate: Double(Session.rate), mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 8,
             mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
         var format: CMAudioFormatDescription?
@@ -56,13 +58,13 @@ package enum Movie {
         return sample
     }
 
-    /// Offline render. Both media streams use the same timeline; frame time is
-    /// independent of display refresh, window visibility or GPU throughput.
     package static func render(
         score: Session, audio: RenderedAudio, lens: Lens, to url: URL, width: Int = 1920, fps: Int = 30,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
-        guard [1280, 1920, 3840].contains(width), [24, 30, 60].contains(fps), audio.frames > 0 else { throw failed }
+        guard sizes.contains(where: { $0.width == width }), frameRates.contains(fps), audio.frames > 0 else {
+            throw failed
+        }
         let height = width * 9 / 16
         let renderer = try Renderer()
         renderer.scene.update(score)
@@ -100,7 +102,7 @@ package enum Movie {
         let sound = AVAssetWriterInput(
             mediaType: .audio,
             outputSettings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Session.rate, AVNumberOfChannelsKey: 2,
                 AVEncoderBitRateKey: 320000,
             ],
             sourceFormatHint: fmt)
@@ -147,8 +149,6 @@ package enum Movie {
                             == kCVReturnSuccess,
                         let metal, let texture = CVMetalTextureGetTexture(metal)
                     else { throw failed }
-                    // Only ambient drift wraps on a sinusoid. Musical geometry
-                    // and attack lights always use the exact sample clock.
                     let cycle = audio.duration / (2 * Double.pi)
                     let drift = sin(time / cycle) * cycle
                     try renderer.render(

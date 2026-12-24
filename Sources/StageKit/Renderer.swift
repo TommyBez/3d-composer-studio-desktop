@@ -4,15 +4,8 @@ import MetalPerformanceShaders
 import Music
 import simd
 
-private struct Vertex {
-    let dir, sign: SIMD4<Float>
-}
-
-private struct Camera {
-    var canvas, timing, center, look: SIMD4<Float>
-}
-
 private struct Surfaces {
+    static let samples = 4
     let color, depth, bloom, blur, multi: MTLTexture
     let filter: MPSImageGaussianBlur
     init(_ device: MTLDevice, width: Int, height: Int) throws {
@@ -25,7 +18,7 @@ private struct Surfaces {
             d.storageMode = .private
             if msaa {
                 d.textureType = .type2DMultisample
-                d.sampleCount = 4
+                d.sampleCount = Self.samples
                 d.storageMode = device.hasUnifiedMemory ? .memoryless : .private
             }
             d.usage = usage
@@ -45,8 +38,8 @@ private struct Surfaces {
 }
 
 /// One renderer per live window or offline export, serialized by its owner.
-/// Each frame snapshots the atomic audio clock and never asks the audio thread to wait.
 package final class Renderer {
+    private static let framesInFlight = 3
     package let device: MTLDevice
     package let scene = Constellation()
     private let queue: MTLCommandQueue
@@ -62,7 +55,7 @@ package final class Renderer {
 
     package init(device given: MTLDevice? = nil) throws {
         guard let device = given ?? MTLCreateSystemDefaultDevice(),
-            let queue = device.makeCommandQueue(maxCommandBufferCount: 3)
+            let queue = device.makeCommandQueue(maxCommandBufferCount: Self.framesInFlight)
         else {
             throw StudioError.message("A Metal-compatible device is required to draw the stage.")
         }
@@ -71,6 +64,7 @@ package final class Renderer {
         let code = try String(contentsOf: Assets.url("Stage.metal"), encoding: .utf8)
         let options = MTLCompileOptions()
         options.languageVersion = .version3_1
+        options.preprocessorMacros = Shader.macros
         let library = try device.makeLibrary(source: code, options: options)
         func pipeline(
             _ vertex: String, _ fragment: String, depth: Bool = false, additive: Bool = false,
@@ -87,7 +81,7 @@ package final class Renderer {
                 d.colorAttachments[0].sourceAlphaBlendFactor = .zero
                 d.colorAttachments[0].destinationAlphaBlendFactor = .one
             }
-            d.rasterSampleCount = depth ? 4 : 1
+            d.rasterSampleCount = depth ? Surfaces.samples : 1
             d.depthAttachmentPixelFormat = depth ? .depth32Float : .invalid
             return try device.makeRenderPipelineState(descriptor: d)
         }
@@ -104,20 +98,22 @@ package final class Renderer {
         }
         zTest = z
         let mesh = Self.roundedMesh()
-        count = mesh.1.count
+        count = mesh.indices.count
         guard
             let verts = device.makeBuffer(
-                bytes: mesh.0, length: MemoryLayout<Vertex>.stride * mesh.0.count, options: .storageModeShared),
-            let tris = device.makeBuffer(bytes: mesh.1, length: 2 * count, options: .storageModeShared)
+                bytes: mesh.vertices, length: MemoryLayout<Vertex>.stride * mesh.vertices.count,
+                options: .storageModeShared),
+            let tris = device.makeBuffer(
+                bytes: mesh.indices, length: MemoryLayout<UInt16>.stride * count, options: .storageModeShared)
         else {
             throw StudioError.message("Cannot prepare note geometry.")
         }
         vertices = verts
         indices = tris
-        for _ in 0..<3 {
+        for _ in 0..<Self.framesInFlight {
             guard
                 let stream = device.makeBuffer(
-                    length: MemoryLayout<Instance>.stride * 3500, options: .storageModeShared)
+                    length: MemoryLayout<Instance>.stride * Constellation.maxInstances, options: .storageModeShared)
             else {
                 throw StudioError.message("Cannot prepare the GPU note stream.")
             }
@@ -144,9 +140,7 @@ package final class Renderer {
         job.commit()
     }
 
-    /// A shared parameterized bevel cage. A vertex shader expands it to keys,
-    /// spheres, tubes and waveform slices from each score event's exact gate.
-    private static func roundedMesh() -> ([Vertex], [UInt16]) {
+    private static func roundedMesh() -> (vertices: [Vertex], indices: [UInt16]) {
         var grid: [Vertex] = []
         var triangles: [UInt16] = []
         let axis: [Float] = [-1, -0.63, -0.3, -0.0, 0.0, 0.3, 0.63, 1]
@@ -163,7 +157,7 @@ package final class Renderer {
                     let side = SIMD4<Float>(
                         point.x.sign == .minus ? -1 : 1, point.y.sign == .minus ? -1 : 1,
                         point.z.sign == .minus ? -1 : 1, 0)
-                    grid.append(Vertex(dir: point, sign: side))
+                    grid.append(Vertex(dir: point, side: side))
                     if x > 0 && y > 0 {
                         let j = UInt16(grid.count - 1)
                         let k = j - UInt16(axis.count)
@@ -202,14 +196,14 @@ package final class Renderer {
         }
         let aspect = Float(width) / Float(height)
         let y = min(1.035, aspect * 0.94) * lens.zoom
-        let x = lens.mode == 3 ? y / aspect : min(1.045, max(0.61, 1.65 / aspect)) * lens.zoom
+        let x = lens.mode == .halo ? y / aspect : min(1.045, max(0.61, 1.65 / aspect)) * lens.zoom
         scene.populate(
             at: Float(beat), time: Float(time), view: present == nil ? nil : SIMD2(x, y), lens: lens, focus: focus)
         let camera = Camera(
             canvas: SIMD4(Float(width), Float(height), x, y),
-            timing: SIMD4(Float(time), scene.lastBeat, scene.light, Float(time) * lens.motion),
-            center: SIMD4(lens.offset.x, lens.offset.y, lens.glow, Float(lens.mode)),
-            look: SIMD4(lens.rings ? 1 : 0, lens.roll, lens.motion, 0))
+            timing: SIMD4(scene.lastBeat, scene.light, Float(time) * lens.motion, lens.roll),
+            center: SIMD4(lens.offset.x, lens.offset.y, lens.glow, Float(lens.mode.rawValue)),
+            rings: lens.rings ? 1 : 0)
         func pass(
             _ texture: MTLTexture, _ state: MTLRenderPipelineState, _ textures: [MTLTexture], depth: Bool = false
         ) throws -> MTLRenderCommandEncoder {
@@ -231,7 +225,8 @@ package final class Renderer {
             }
             e.setRenderPipelineState(state)
             var uniform = camera
-            e.setFragmentBytes(&uniform, length: MemoryLayout<Camera>.stride, index: 0)
+            e.setFragmentBytes(
+                &uniform, length: MemoryLayout<Camera>.stride, index: Shader.Buffer.camera.rawValue)
             for (i, t) in textures.enumerated() { e.setFragmentTexture(t, index: i) }
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             return e
@@ -247,9 +242,9 @@ package final class Renderer {
             draw.setRenderPipelineState(solid)
             draw.setDepthStencilState(zTest)
             var u = camera
-            draw.setVertexBytes(&u, length: MemoryLayout<Camera>.stride, index: 0)
-            draw.setVertexBuffer(vertices, offset: 0, index: 1)
-            draw.setVertexBuffer(buffer, offset: 0, index: 2)
+            draw.setVertexBytes(&u, length: MemoryLayout<Camera>.stride, index: Shader.Buffer.camera.rawValue)
+            draw.setVertexBuffer(vertices, offset: 0, index: Shader.Buffer.vertices.rawValue)
+            draw.setVertexBuffer(buffer, offset: 0, index: Shader.Buffer.instances.rawValue)
             draw.drawIndexedPrimitives(
                 type: .triangle, indexCount: count, indexType: .uint16, indexBuffer: indices,
                 indexBufferOffset: 0, instanceCount: scene.instances.count)

@@ -1,4 +1,5 @@
 #include "Studio.h"
+#include "Voice.h"
 #include "world/dio.h"
 #include "world/stonemask.h"
 #include "world/cheaptrick.h"
@@ -13,17 +14,18 @@
 #include <vector>
 
 namespace {
-constexpr double period = 5.0;
+constexpr int rate = ORB_RATE;
+constexpr double period = ORB_PITCH_HOP * 1000. / rate; // ms
 using Vec = std::vector<double>;
 struct Frames {
     Vec audio, times, f0;
-    Frames(const float* pcm, int count, int rate) : audio(pcm, pcm + count) {
+    Frames(const float* pcm, int count) : audio(pcm, pcm + count) {
         DioOption opts;
         InitializeDioOption(&opts);
         opts.frame_period = period;
-        opts.f0_floor = 62;
-        opts.f0_ceil = 1200;
-        opts.speed = (rate == 48000 ? 4 : 2);
+        opts.f0_floor = ORB_SUNG_MIN;
+        opts.f0_ceil = ORB_SUNG_MAX;
+        opts.speed = 4;
         opts.allowed_range = 0.16;
         int n = GetSamplesForDIO(rate, count, period);
         times.resize(n);
@@ -32,7 +34,7 @@ struct Frames {
         Dio(audio.data(), count, rate, &opts, times.data(), raw.data());
         StoneMask(audio.data(), count, rate, times.data(), raw.data(), n, f0.data());
         for (auto& hz : f0)
-            if (!std::isfinite(hz) || hz < 55.0 || hz > 1300.0)
+            if (!std::isfinite(hz) || hz < ORB_VOICED_MIN || hz > ORB_VOICED_MAX)
                 hz = 0;
     }
 };
@@ -46,14 +48,14 @@ struct Grid {
 };
 } // namespace
 
-int orb_pitch(const float* input, int count, int rate, double* f0, int capacity) {
-    if (!input || !f0 || count < 2048 || count > 28800000 || (rate != 24000 && rate != 48000))
+int orb_pitch(const float* input, int count, double* f0, int capacity) {
+    if (!input || !f0 || count < ORB_ANALYSIS_MIN || count > rate * ORB_TAKE_SECONDS)
         return 0;
     const int n = GetSamplesForDIO(rate, count, period);
     if (n > capacity)
         return 0;
     try {
-        Frames analysis(input, count, rate);
+        Frames analysis(input, count);
         std::copy(analysis.f0.begin(), analysis.f0.end(), f0);
         return n;
     } catch (...) {
@@ -84,7 +86,6 @@ template <class Function> bool parallel(size_t jobs, const Function& job) {
     return !batch.failed.load(std::memory_order_relaxed);
 }
 
-constexpr int rate = 48000;
 struct Line {
     const double* target;
     float formant;
@@ -94,9 +95,9 @@ struct Line {
 
 bool orb_voice(const float* input, int count, const double* source, int frames, const double* target,
                float formant, float* out, const double* other, float shift, float* companion) {
-    if (!input || !source || !out || !target || count < 2048 || count > rate * 12 ||
-        frames != GetSamplesForDIO(rate, count, period) || !(formant > 0.5f && formant < 2.f) ||
-        (other && (!companion || !(shift > 0.5f && shift < 2.f))))
+    if (!input || !source || !out || !target || count < ORB_ANALYSIS_MIN ||
+        count > rate * ORB_VOICE_SECONDS || frames != GetSamplesForDIO(rate, count, period) ||
+        !(formant > 0.5f && formant < 2.f) || (other && (!companion || !(shift > 0.5f && shift < 2.f))))
         return false;
     try {
         Vec audio(input, input + count), times(frames);
@@ -104,14 +105,12 @@ bool orb_voice(const float* input, int count, const double* source, int frames, 
             times[i] = i * period / 1000.;
         CheapTrickOption spectral;
         InitializeCheapTrickOption(rate, &spectral);
-        spectral.f0_floor = 62;
+        spectral.f0_floor = ORB_SUNG_MIN;
         spectral.fft_size = GetFFTSizeForCheapTrick(rate, &spectral);
         D4COption d4;
         InitializeD4COption(&d4);
         const int size = spectral.fft_size, bins = size / 2 + 1;
         Grid spec(frames, bins), noise(frames, bins);
-        // Keep all waveform context across tile boundaries. Partition only
-        // the requested output frames. Aperiodicity is the costlier stage.
         const int slices = std::min(4, (frames + 95) / 96);
         const int envelopes = (slices + 1) / 2;
         if (!parallel(envelopes + slices, [&](int job) {
@@ -130,8 +129,6 @@ bool orb_voice(const float* input, int count, const double* source, int frames, 
             }))
             return false;
 
-        // Both harmonies share the source pitch, spectral envelope and
-        // aperiodicity. Only the formant transform and synthesis differ.
         Line lines[2] = {{target, formant, out}, {other, shift, companion}};
         return parallel(other ? 2 : 1, [&](size_t index) {
             const auto& line = lines[index];

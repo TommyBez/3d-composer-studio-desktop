@@ -4,8 +4,8 @@
 use crate::math::{
     pole, saturate, saws, sine, step, Bank, Chunk, Filter, Lowpass, Modes, Noise, CHUNK, INAUDIBLE,
 };
+use crate::note::{Note, Played};
 use crate::simd::F4;
-use crate::Note;
 use std::f32::consts::TAU;
 
 const LANES: usize = 4;
@@ -21,7 +21,6 @@ pub enum Color {
 }
 use Color::*;
 
-// A frequency ratio that relaxes to one: a fast fall and a slow one.
 #[derive(Clone, Copy, Default)]
 struct Bend {
     depth: [f32; 2],
@@ -33,7 +32,6 @@ impl Bend {
         let slot = usize::from(self.decay[0] > 0.);
         (self.depth[slot], self.decay[slot]) = (depth, decay);
     }
-    // Skip the elapsed time and return the cycles gained in the meantime.
     fn start(&mut self, rate: f32, elapsed: f32) -> f32 {
         let mut gained = 0.;
         for i in 0..2 {
@@ -70,12 +68,10 @@ pub struct Head {
     supple: f32,
 }
 impl Head {
-    // Start sharp by this ratio and settle in so many seconds.
     pub fn fall(&mut self, depth: f32, seconds: f32) -> &mut Self {
         self.bend.add(depth * self.supple, seconds);
         self
     }
-    // Flatten the crests of the sine towards a triangle and a square.
     pub fn grit(&mut self, amount: f32) -> &mut Self {
         self.grit = 1. + 3. * amount;
         self
@@ -90,7 +86,6 @@ struct Event {
     decay: f32,
 }
 
-// One of the four noises while the recipe describes it.
 pub struct Lane<'a> {
     strike: &'a mut Strike,
     at: usize,
@@ -116,14 +111,12 @@ impl Lane<'_> {
         self.strike.event(at, self.at, 0., 0.004);
         self
     }
-    // Take the squares instead of the noise.
     pub fn metal(self) -> Self {
         // The squares are as loud at any rate, unlike the noise per hertz.
         self.strike.metal[self.at] = (48000. / self.strike.rate).sqrt();
         self.strike.noise[self.at] = 0.;
         self
     }
-    // Separate contacts: how many a second, how regular, how long each.
     pub fn grains(self, rate: f32, scatter: f32, contact: f32) -> Self {
         let s = &mut *self.strike;
         s.interval[self.at] = s.rate / rate;
@@ -140,8 +133,7 @@ pub(crate) struct Strike {
     gate: f32,
     length: f32,
     stretch: f32,
-    // Samples left before nothing can be heard any more.
-    left: u32,
+    remaining: u32,
     pub v: f32,
     pub touch: f32,
     pub motion: f32,
@@ -153,7 +145,7 @@ pub(crate) struct Strike {
     floor: f32,
     tuning: f32,
     longest: f32,
-    pub random: Noise,
+    random: Noise,
 
     modes: Modes,
     flex: Bend,
@@ -172,7 +164,6 @@ pub(crate) struct Strike {
     contact: [f32; LANES],
     touching: [f32; LANES],
     timer: [f32; LANES],
-    // The outputs of a filter that make up its colour.
     lows: [f32; LANES],
     bands: [f32; LANES],
     highs: [f32; LANES],
@@ -192,15 +183,14 @@ pub(crate) struct Strike {
     speeds: [F4; 2],
     volumes: [F4; 2],
     pitch: Bend,
-    // Multiply the two halves of the cluster, or leave plain saws.
     ring: bool,
     sawtooth: bool,
 
+    pub level: f32,
     pub drive: f32,
     pub pan: f32,
-    // Coarseness of a sampler: the size of its steps and its rate.
-    crush: f32,
-    hold: f32,
+    crush_step: f32,
+    crush_rate: f32,
     beat: f32,
     held: (f32, f32),
     lid: Option<Lowpass>,
@@ -217,7 +207,7 @@ impl Strike {
             elapsed: n.elapsed,
             gate: n.gate,
             length: n.length,
-            left: 0,
+            remaining: 0,
             stretch: n.length.powf(0.6),
             v: n.v,
             touch: n.touch,
@@ -263,10 +253,11 @@ impl Strike {
             pitch: Bend::default(),
             ring: false,
             sawtooth: false,
+            level: 0.,
             drive: 0.,
             pan: 0.,
-            crush: 0.,
-            hold: 0.,
+            crush_step: 0.,
+            crush_rate: 0.,
             beat: 1.,
             held: (0., 0.),
             lid: None,
@@ -362,7 +353,6 @@ impl Strike {
         (0.6 + 0.8 * self.motion) * (0.55 + 0.5 * self.v) * (0.75 + 0.5 * self.touch)
     }
 
-    // A skin or an oscillator reduced to its fundamental.
     pub fn drum(&mut self, hz: f32, level: f32, decay: f32) -> &mut Head {
         let decay = self.lasting(decay);
         let head = Head {
@@ -421,7 +411,6 @@ impl Strike {
         self.event += 1;
     }
 
-    // Up to eight squares with their levels, free running as in a circuit.
     pub fn squares(&mut self, tones: &[(f32, f32)]) {
         let (mut phase, mut speed, mut volume) = ([0.; 8], [0.; 8], [0.; 8]);
         for (i, &(hz, level)) in tones.iter().enumerate() {
@@ -445,10 +434,9 @@ impl Strike {
         self.pitch.add(depth * self.supple(), seconds);
     }
 
-    // The steps, the rate and the output filter of an old sampler.
     pub fn sampler(&mut self, bits: f32, rate: f32) {
-        self.crush = (1. - bits).exp2();
-        self.hold = rate / self.rate;
+        self.crush_step = (1. - bits).exp2();
+        self.crush_rate = rate / self.rate;
     }
     pub fn lid(&mut self, hz: f32) {
         let hz = hz * 2_f32.powf(self.touch - 0.5);
@@ -457,7 +445,7 @@ impl Strike {
 
     // Close the recipe and skip the time already played. The tail outlives
     // the slowest component, since most hits are much shorter than their ring.
-    pub fn close(mut self) -> (Self, f32) {
+    pub fn close(mut self) -> Played<Self> {
         let tail = (self.longest * 9.).clamp(0.09, 4.6);
         self.modes.arrange();
         // The voice envelope speeds the decay up after the gate. 80 dB below
@@ -466,7 +454,7 @@ impl Strike {
         let release = 1. / (1. / slow + 1. / (0.154 * tail * self.length));
         let end = (9.2 * slow).min(self.gate + 9.2 * release);
         let late = self.events.iter().fold(0., |late: f32, e| late.max(e.at));
-        self.left = ((end + late) * self.rate) as u32;
+        self.remaining = ((end + late) * self.rate) as u32;
         self.flex.start(self.rate, self.elapsed);
         for head in &mut self.heads[..self.head] {
             let gained = head.bend.start(self.rate, self.elapsed);
@@ -501,7 +489,12 @@ impl Strike {
             self.smooth = F4::load(&self.env);
         }
         self.schedule();
-        (self, tail)
+        Played {
+            rise: 0.0004,
+            tail,
+            gain: self.level * self.v,
+            model: self,
+        }
     }
 
     fn schedule(&mut self) {
@@ -512,12 +505,12 @@ impl Strike {
     }
 
     pub fn render(&mut self, left: &mut Chunk, right: &mut Chunk) {
-        if self.left == 0 {
+        if self.remaining == 0 {
             left.fill(0.);
             right.fill(0.);
             return;
         }
-        self.left = self.left.saturating_sub(CHUNK as u32);
+        self.remaining = self.remaining.saturating_sub(CHUNK as u32);
         if self.flex.settled() {
             self.modes.render(left, right);
         } else {
@@ -545,14 +538,14 @@ impl Strike {
                 *x = saturate(*x * self.drive);
             }
         }
-        if self.hold > 0. {
+        if self.crush_rate > 0. {
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                self.beat += self.hold;
+                self.beat += self.crush_rate;
                 if self.beat >= 1. {
                     self.beat -= self.beat.floor();
                     self.held = (*l, *r);
                 }
-                let coarse = |x: f32| (x / self.crush).round() * self.crush;
+                let coarse = |x: f32| (x / self.crush_step).round() * self.crush_step;
                 (*l, *r) = (coarse(self.held.0), coarse(self.held.1));
             }
         }
@@ -694,45 +687,25 @@ fn strike_head(head: &mut Head, rate: f32, left: &mut Chunk, right: &mut Chunk) 
 
 #[cfg(test)]
 mod tests {
-    use crate::*;
+    use crate::note::Note;
+    use crate::sound::{Model, Sound};
+    use crate::testing::{catalogue, energy, mix, mono, peak, perform, power, Item};
 
-    // Mono output of a few strokes, one every `step` seconds.
-    fn play(sound: Sound, keys: &[u32], step: f32, seconds: f32, v: f32, rate: f32) -> Vec<f32> {
-        init(rate);
-        let id = SOUNDS.iter().position(|s| *s == sound).unwrap() as u32;
-        let mut out = vec![];
-        let blocks = (seconds * rate / 128.) as usize;
-        let mut next = 0;
-        for block in 0..blocks {
-            if next < keys.len() && (block * 128) as f32 >= next as f32 * step * rate {
-                note(id, keys[next], v, 0.15, 0., 0., 714, 0.5, 0.5, 0.5, 0.5);
-                next += 1;
-            }
-            ENGINE.with(|state| {
-                let mut e = state.borrow_mut();
-                e.render(128);
-                out.extend((0..128).map(|i| 0.5 * (e.output[i] + e.output[i + 128])));
-            });
-        }
-        out
+    fn note(sound: Sound, key: u32, v: f32, rate: f32) -> Note {
+        Note::new(sound, key, v, 0.15, 714, rate)
     }
-    fn energy(x: &[f32]) -> f32 {
-        x.iter().map(|x| x * x).sum()
-    }
-
-    fn mine() -> impl Iterator<Item = Sound> {
-        SOUNDS
-            .into_iter()
-            .filter(|s| s.is_kit() || s.within(Sound::Congas, Sound::Taiko))
+    fn mine() -> impl Iterator<Item = Item> {
+        let all = catalogue().into_iter();
+        all.filter(|x| x.sound.is_kit() || matches!(x.sound.traits().model, Model::Hand(_)))
     }
 
     #[test]
     fn every_key_is_a_finite_stroke_below_full_scale() {
         for rate in [44100., 96000.] {
-            for sound in mine() {
+            for Item { sound, .. } in mine() {
                 for key in 0..128 {
-                    let out = play(sound, &[key], 1., 0.3, 1., rate);
-                    let peak = out.iter().fold(0_f32, |top, x| top.max(x.abs()));
+                    let out = mono(note(sound, key, 1., rate), 0.3);
+                    let peak = peak(&out);
                     assert!(out.iter().all(|x| x.is_finite()), "{sound:?} {key}");
                     assert!((0.02..=1.).contains(&peak), "{sound:?} {key} {peak}");
                 }
@@ -759,18 +732,9 @@ mod tests {
             (Sound::Tabla, 101, 587.),
         ] {
             let rate = 48000.;
-            let out = play(sound, &[key], 1., 0.6, 0.8, rate);
-            // After the fall of the skin, search two octaves around the pitch.
+            let out = mono(note(sound, key, 0.8, rate), 0.6);
             let ring = &out[(0.05 * rate) as usize..];
-            let level = |hz: f32| {
-                let (mut re, mut im) = (0., 0.);
-                for (i, x) in ring.iter().enumerate() {
-                    let (s, c) = (std::f32::consts::TAU * hz * i as f32 / rate).sin_cos();
-                    re += x * c;
-                    im += x * s;
-                }
-                re * re + im * im
-            };
+            let level = |hz: f32| power(ring, (hz / rate) as f64);
             let found = (-120..=120)
                 .map(|i| hz * (i as f32 / 120.).exp2())
                 .max_by(|a, b| level(*a).total_cmp(&level(*b)))
@@ -790,32 +754,25 @@ mod tests {
             (Sound::Tr808, 46, 42),
             (Sound::Rock, 46, 44),
         ] {
-            let after = |keys: &[u32]| energy(&play(sound, keys, 0.1, 0.9, 0.8, 48000.)[14400..]);
+            let after = |keys: &[u32]| {
+                let notes = keys.iter().map(|&key| note(sound, key, 0.8, 48000.));
+                energy(&mix(perform(notes, 0.1, 0.9, 128))[14400..])
+            };
             assert!(after(&[open, muted]) < 0.1 * after(&[open]), "{sound:?}");
         }
     }
 
     #[test]
     fn a_resumed_stroke_continues_its_decay() {
-        for sound in mine() {
-            let key = if sound.is_kit() {
-                49
-            } else {
-                hands::strokes(sound)[0]
+        for item in mine() {
+            let sound = item.sound;
+            let key = if sound.is_kit() { 49 } else { item.hits[0] };
+            let whole = energy(&mono(note(sound, key, 0.8, 48000.), 0.3)[4800..9600]);
+            let resumed = Note {
+                elapsed: 0.1,
+                ..Note::new(sound, key, 0.8, 0.05, 714, 48000.)
             };
-            let whole = energy(&play(sound, &[key], 1., 0.3, 0.8, 48000.)[4800..9600]);
-            init(48000.);
-            let id = SOUNDS.iter().position(|s| *s == sound).unwrap() as u32;
-            note(id, key, 0.8, 0.05, 0.1, 0., 714, 0.5, 0.5, 0.5, 0.5);
-            let resumed = ENGINE.with(|state| {
-                let mut e = state.borrow_mut();
-                (0..37).fold(0., |sum, _| {
-                    e.render(128);
-                    sum + (0..128)
-                        .map(|i| (0.5 * (e.output[i] + e.output[i + 128])).powi(2))
-                        .sum::<f32>()
-                })
-            });
+            let resumed = energy(&mono(resumed, 0.0987));
             // Noise is new, so compare energies, not samples.
             assert!(
                 resumed < 4. * whole + 1e-3 && resumed > 0.1 * whole - 1e-3,

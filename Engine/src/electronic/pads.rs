@@ -1,7 +1,7 @@
 //! Slow synthesizers that breathe behind the other parts.
+use super::key::{audible, fall, Key, Lanes};
 use super::osc::{saws, Stack, Steep};
-use super::{ease, fall, Key, Lanes};
-use crate::math::{sine, sines, Bank, Chunk, Filter};
+use crate::math::{ease, sine, sines, Bank, Chunk, Filter};
 use crate::simd::F4;
 use std::f32::consts::TAU;
 
@@ -50,7 +50,6 @@ impl Synthstrings {
         self.lines.detune(1, F4::new([2. * a, 2. * b, 2. * c, 1.]));
         self.lines
             .render(&key.pitch, left, right, |_, _, p, dx| saws(p, dx));
-        // The highpass in the first lanes feeds the lowpass in the others.
         for (l, r) in left.iter_mut().zip(right) {
             let input = F4::new([*l, *r, self.thin[0], self.thin[1]]);
             let (low, _, high) = self.shape.tick(input);
@@ -65,55 +64,75 @@ impl Synthstrings {
 pub struct Glass {
     partials: Stack<3>,
     swells: [Lanes; 3],
-    ratios: [f32; 12],
 }
-// Interval, level, seconds to rise, seconds to fall. No fall: it is held.
-const GLASS: [(f32, f32, f32, f32); 12] = [
-    (1., 0.85, 0.05, 0.),
-    (1.0018, 0.4, 0.4, 0.),
-    (2., 0.42, 0.16, 0.),
-    (2.0035, 0.28, 0.6, 0.),
-    (3.004, 0.22, 0.5, 0.),
-    (4.012, 0.24, 0.9, 0.),
-    (6.02, 0.16, 0.7, 0.),
-    (8.05, 0.13, 1.1, 0.),
-    (2.76, 0.24, 0.001, 0.55),
-    (5.404, 0.28, 0.001, 0.42),
-    (8.93, 0.23, 0.001, 0.3),
-    (13.34, 0.16, 0.001, 0.2),
+enum Swell {
+    // Seconds to reach the level of a held partial.
+    Rise(f32),
+    // Seconds that a struck one rings.
+    Fall(f32),
+}
+struct Partial {
+    ratio: f32,
+    level: f32,
+    swell: Swell,
+}
+const fn held(ratio: f32, level: f32, rise: f32) -> Partial {
+    Partial {
+        ratio,
+        level,
+        swell: Swell::Rise(rise),
+    }
+}
+const fn ringing(ratio: f32, level: f32, fall: f32) -> Partial {
+    Partial {
+        ratio,
+        level,
+        swell: Swell::Fall(fall),
+    }
+}
+const GLASS: [Partial; 12] = [
+    held(1., 0.85, 0.05),
+    held(1.0018, 0.4, 0.4),
+    held(2., 0.42, 0.16),
+    held(2.0035, 0.28, 0.6),
+    held(3.004, 0.22, 0.5),
+    held(4.012, 0.24, 0.9),
+    held(6.02, 0.16, 0.7),
+    held(8.05, 0.13, 1.1),
+    ringing(2.76, 0.24, 0.55),
+    ringing(5.404, 0.28, 0.42),
+    ringing(8.93, 0.23, 0.3),
+    ringing(13.34, 0.16, 0.2),
 ];
 impl Glass {
     pub fn new(key: &mut Key) -> Self {
-        let ratios = GLASS.map(|(ratio, ..)| ratio);
-        let voices = GLASS.map(|(ratio, level, ..)| {
+        let voices = GLASS.map(|Partial { ratio, level, .. }| {
             let hz = key.hz * ratio;
-            let audible = ((0.45 - hz / key.rate) * 20.).clamp(0., 1.);
             let bright = if ratio < 1.5 { 1. } else { key.open(2.4) };
             let soft = 1. / (1. + (hz / 7500.).powi(2));
             let pan = 0.7 * key.noise.next() * if ratio < 1.5 { 0.3 } else { 1. };
-            (ratio, level * audible * bright * soft, pan)
+            (ratio, level * audible(hz, key.rate) * bright * soft, pan)
         });
         Self {
             partials: Stack::new(key, 1., &voices),
             swells: Default::default(),
-            ratios,
         }
     }
     pub fn render(&mut self, key: &mut Key, left: &mut Chunk, right: &mut Chunk) {
         key.tune(|k, t| k.slide(t, 0.06) + k.vibrato(t, 4.3, 0.05 * k.motion, 0.6));
         let flutter = 0.06 + 0.5 * key.motion;
-        let ratios = &self.ratios;
         let mut from = 0;
         let swell = self.swells.each_mut().map(|lanes| {
             let first = from;
             from += 4;
             lanes.follow(key, |t| {
                 F4::new(std::array::from_fn(|i| {
-                    let (_, _, rise, decay) = GLASS[first + i];
-                    if decay > 0. {
-                        return fall(t, decay);
-                    }
-                    let speed = 0.7 + 1.9 * (ratios[first + i] * 7.31).fract();
+                    let Partial { ratio, swell, .. } = &GLASS[first + i];
+                    let rise = match *swell {
+                        Swell::Rise(rise) => rise,
+                        Swell::Fall(decay) => return fall(t, decay),
+                    };
+                    let speed = 0.7 + 1.9 * (ratio * 7.31).fract();
                     let wave = sine(t * speed + key.sway + 0.31 * i as f32);
                     (1. - fall(t, rise)) * (1. - flutter * (0.5 + 0.5 * wave))
                 }))
@@ -184,11 +203,33 @@ pub struct Vox {
     saws: Stack<1>,
     mouths: [Bank; 2],
 }
-// Centre and level of the formants of "oh", "ah" and "ee".
-const VOWELS: [[(f32, f32); 4]; 3] = [
-    [(430., 1.), (820., 0.55), (2500., 0.1), (3300., 0.08)],
-    [(740., 1.), (1180., 0.75), (2700., 0.26), (3500., 0.18)],
-    [(330., 1.), (2050., 0.5), (2850., 0.45), (3650., 0.26)],
+struct Formant {
+    hz: f32,
+    level: f32,
+}
+const fn formant(hz: f32, level: f32) -> Formant {
+    Formant { hz, level }
+}
+// "Oh", "ah" and "ee".
+const VOWELS: [[Formant; 4]; 3] = [
+    [
+        formant(430., 1.),
+        formant(820., 0.55),
+        formant(2500., 0.1),
+        formant(3300., 0.08),
+    ],
+    [
+        formant(740., 1.),
+        formant(1180., 0.75),
+        formant(2700., 0.26),
+        formant(3500., 0.18),
+    ],
+    [
+        formant(330., 1.),
+        formant(2050., 0.5),
+        formant(2850., 0.45),
+        formant(3650., 0.26),
+    ],
 ];
 const WIDTHS: [f32; 4] = [5., 8., 13., 14.];
 impl Vox {
@@ -221,19 +262,19 @@ impl Vox {
         let open = ease(t * 4.5);
         let talk = key.motion * (0.5 - 0.5 * sine(t * 0.27 + 0.25));
         let formant = |i: usize, size: f32| {
-            let mix = |f: fn((f32, f32)) -> f32| {
-                let [oh, ah, ee] = VOWELS.map(|vowel| f(vowel[i]));
+            let mix = |f: fn(&Formant) -> f32| {
+                let [oh, ah, ee] = VOWELS.each_ref().map(|vowel| f(&vowel[i]));
                 let vowel = oh + (ah - oh) * open;
                 vowel + (ee - vowel) * talk
             };
             // Above the first formant a singer moves it onto the note.
-            let hz = mix(|f| f.0) * size;
+            let hz = mix(|f| f.hz) * size;
             let hz = if i == 0 {
                 hz.max(key.hz)
             } else {
                 hz.max(key.hz * 1.6)
             };
-            (hz, mix(|f| f.1))
+            (hz, mix(|f| f.level))
         };
         let bright = [1., 1., key.open(3.), key.open(3.6)];
         for ((mouth, size), bus) in self

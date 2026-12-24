@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := app
 .NOTPARALLEL:
-.PHONY: app test engine lab checks verify showcase lint
+.PHONY: app test engine lab checks verify showcase lint bank icon
 
 app:
 	Scripts/build-app
@@ -16,9 +16,9 @@ test: engine
 lint:
 	cargo fmt --manifest-path Engine/Cargo.toml --check
 	cargo clippy --locked --manifest-path Engine/Cargo.toml --all-targets -- -D warnings
-	xcrun swift-format lint --strict --recursive Sources/Music Sources/Orbita Sources/StageKit Sources/StudioLab Sources/StageLab Tests Package.swift Benchmarks/Parakeet Scripts/Icon.swift
-	xcrun clang-format --dry-run --Werror Sources/CStudio/{Voice,Tune}.cpp Sources/CStudio/include/Studio.h
-	shellcheck Scripts/{engine,build-app,build-checks,build-lab,check-windows,prepare-models,showcase,swift-local} Benchmarks/whisper-resident
+	xcrun swift-format lint --strict --recursive Sources/Music Sources/Orbita Sources/StageKit Sources/LabSupport Sources/StudioLab Sources/StageLab Tests Package.swift Benchmarks/Parakeet Scripts/Icon.swift
+	xcrun clang-format --dry-run --Werror Sources/CStudio/{Voice,Tune}.cpp Sources/CStudio/include/*.h
+	shellcheck Scripts/{engine,build-app,build-checks,build-lab,bundling,check-windows,prepare-models,showcase,swift-local} Benchmarks/whisper-resident
 
 lab:
 	Scripts/build-lab
@@ -35,3 +35,13 @@ verify: test app checks
 
 showcase: lab
 	Scripts/showcase
+
+# These replace committed assets. bank downloads the pinned source samples.
+bank:
+	python3 Scripts/select_samples.py --fetch
+	python3 Scripts/make_bank.py --analyze
+	python3 Scripts/make_bank.py --pack
+
+icon:
+	xcrun swift Scripts/Icon.swift
+	iconutil --convert icns --output Bundle/Orbita.icns .build/Orbita.iconset

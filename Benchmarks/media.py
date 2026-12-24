@@ -30,8 +30,7 @@ def verify_movie(movie, wave, sr, width):
     dt = float(v["duration"])-float(a["duration"])
     assert abs(float(a["duration"])-len(wave)/sr) < 1/sr
     assert abs(dt)<1/60
-    # Decode both channels. A matching duration alone misses encoder priming
-    # and phase shifts. Measure the correlation near both ends as well.
+    # A matching duration alone misses encoder priming and phase shifts.
     data = subprocess.check_output(
         ["ffmpeg", "-v", "error", "-i", str(movie), "-map", "0:a", "-f", "f32le", "-"])
     decoded = np.frombuffer(data,dtype="<f4").reshape(-1,2).astype(float)
@@ -49,18 +48,18 @@ def verify_movie(movie, wave, sr, width):
           "lags",lags,"least corr",round(min(coeff),5),"AAC dBTP",round(peak,2))
     assert max(map(abs,lags))<=1 and min(coeff)>.97 and peak<0
 
-for name,index,stems in [("Night Drive",0,9),("After Hours",4,9),("Backlit",5,10)]:
+for song in json.loads(Path(__file__).with_name("showcase.json").read_text()):
+    if "feature" not in song:
+        continue
+    name=song["title"]
     path=root/(name+".wav")
     wave,sr=sf.read(path)
     assert sr==48000 and sf.info(path).subtype=="PCM_24"
     assert wave.shape[1]==2 and np.isfinite(wave).all()
     row=inspect(path)
     assert row["peak"]<0 and row["lufs"]>-32
-    folder=root/f"Stems-{index}"
-    if not folder.exists():
-        folder=root/(name+" Stems")
-    files=sorted(folder.glob("*.wav"))
-    assert len(files)==stems and files[-1].name.endswith("Shared FX.wav"),files
+    files=sorted((root/(name+" Stems")).glob("*.wav"))
+    assert len(files)==song["feature"]["stems"] and files[-1].name.endswith("Shared FX.wav"),files
     total=np.zeros_like(wave)
     for stem in files:
         audio,rate=sf.read(stem)

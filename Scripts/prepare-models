@@ -12,7 +12,7 @@ if [[ ! -e "$dest/$key" ]]; then
     done
     if [[ ! -e "$dest/$key" ]]; then mv "$tmp" "$dest/$key"; fi
 fi
-for name in SwiftF0 Silero; do
-    test -s "$dest/$key/$name.mlmodelc/coremldata.bin"
+for package in Resources/Models/*.mlpackage; do
+    test -s "$dest/$key/$(basename "$package" .mlpackage).mlmodelc/coremldata.bin"
 done
 printf '%s\n' "$key"

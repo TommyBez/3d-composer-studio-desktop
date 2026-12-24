@@ -1,12 +1,13 @@
-use crate::math::{cents, sine, Modes, Noise};
-use crate::{Note, Sound};
+use crate::math::{cents, sine, stretch, Modes, Noise};
+use crate::note::Note;
+use crate::sound::Sound;
 
 pub fn excite(n: &Note, strings: &mut Modes, impact: &mut Modes, bite: f32, noise: &mut Noise) {
     let bright = n.sound == Sound::House;
     let f0 = n.hz;
     // The tuning and bridge position belong to a key, not to an attack.
     // Small differences of hammer placement vary from one stroke to the next.
-    let mut key = Noise(n.midi.wrapping_mul(3767529413) | 1);
+    let mut key = Noise::of_key(n.midi);
     let unison = key.next();
     let position = 0.124 + 0.006 * key.next() + 0.002 * noise.next() + 0.011 * (1. - bite);
     let stiffness = (0.000063 + 0.000174 * (f0 / 407.).powi(2)).min(0.003);
@@ -14,7 +15,7 @@ pub fn excite(n: &Note, strings: &mut Modes, impact: &mut Modes, bite: f32, nois
     let width = n.motion * if bright { 0.78 } else { 0.36 };
     let treble = (f0 / 680.).clamp(0.12, 2.1);
     let base = cents(0.66 * unison + (n.midi as f32 - 64.).clamp(-42., 42.) * 0.053) * f0;
-    let partial = |k: f32| base * k * ((1. + stiffness * k * k) / (1. + stiffness)).sqrt();
+    let partial = |k: f32| base * k * stretch(k, stiffness);
     let spectrum = if bright {
         [
             0.88, 0.414, 0.361, 0.38, 0.391, 0.292, 0.245, 0.262, 0.219, 0.257, 0.21, 0.22, 0.224,

@@ -1,9 +1,10 @@
 //! Two organs: the wind of a church and the wheels of a gospel choir.
+use super::key::{audible, fall, Key, Lanes};
 use super::osc::Stack;
-use super::{ease, fall, Key, Lanes};
-use crate::math::{saturate, sine, sines, step, Chunk, Filter, CHUNK};
+use crate::math::{ease, saturate, sine, sines, step, Chunk, Filter, CHUNK};
+use crate::note::Note;
 use crate::simd::F4;
-use crate::{Note, Sound};
+use crate::sound::Sound;
 
 // Eight ranks of flue pipes, each one a few cents from the others. Large pipes
 // speak late. In all of them the overtones settle before the fundamental.
@@ -16,17 +17,29 @@ pub struct Church {
     chiff: Filter,
 }
 const PARTIALS: usize = 7;
-// Interval, level and brightness of the bourdon, two principals, the octave,
-// the quint, the fifteenth and the two ranks of the mixture.
-const RANKS: [(f32, f32, f32); 8] = [
-    (0.5, 0.3, 0.12),
-    (1., 0.6, 0.6),
-    (1., 0.34, 0.25),
-    (2., 0.42, 0.55),
-    (3., 0.15, 0.45),
-    (4., 0.3, 0.55),
-    (6., 0.19, 0.45),
-    (8., 0.2, 0.45),
+struct Rank {
+    ratio: f32,
+    level: f32,
+    bright: f32,
+}
+const fn rank(ratio: f32, level: f32, bright: f32) -> Rank {
+    Rank {
+        ratio,
+        level,
+        bright,
+    }
+}
+// The bourdon, two principals, the octave, the quint, the fifteenth and the
+// two ranks of the mixture.
+const RANKS: [Rank; 8] = [
+    rank(0.5, 0.3, 0.12),
+    rank(1., 0.6, 0.6),
+    rank(1., 0.34, 0.25),
+    rank(2., 0.42, 0.55),
+    rank(3., 0.15, 0.45),
+    rank(4., 0.3, 0.55),
+    rank(6., 0.19, 0.45),
+    rank(8., 0.2, 0.45),
 ];
 impl Church {
     pub fn new(key: &mut Key) -> Self {
@@ -39,7 +52,8 @@ impl Church {
         let mut lanes = [(0., 0., 0.); 8];
         let (mut pace, mut silence) = ([0.; 8], [0.; 8]);
         let mut levels = [[0.; 8]; PARTIALS];
-        for (i, (mut ratio, level, bright)) in RANKS.into_iter().enumerate() {
+        for (i, rank) in RANKS.into_iter().enumerate() {
+            let mut ratio = rank.ratio;
             // A mixture stays in the same bright octaves under the whole
             // keyboard, and breaks back before its pipes become too small.
             while i > 5 && key.hz * ratio < 1500. {
@@ -56,14 +70,18 @@ impl Church {
             };
             // The pipes stand in turn on the two sides of the case.
             let pan = [0., -0.35, 0.45, 0.5, -0.5, -0.6, 0.6, -0.4][i];
-            lanes[i] = (ratio * crate::math::cents(detune), level * drawn(i), pan);
+            lanes[i] = (
+                ratio * crate::math::cents(detune),
+                rank.level * drawn(i),
+                pan,
+            );
             let speech = 0.012 + 5.2 / (hz + 60.);
             pace[i] = (-(CHUNK as f32) / (speech * key.rate)).exp();
             silence[i] = fall(key.elapsed, speech);
             for (h, levels) in levels.iter_mut().enumerate() {
                 let order = (h + 1) as f32;
-                let audible = ((0.45 - hz * order / key.rate) * 20.).clamp(0., 1.);
-                levels[i] = audible * bright.powi(h as i32) / (1. + 0.12 * (h * h) as f32);
+                let audible = audible(hz * order, key.rate);
+                levels[i] = audible * rank.bright.powi(h as i32) / (1. + 0.12 * (h * h) as f32);
             }
         }
         let pair = |x: [f32; 8]| [F4::load(&x), F4::load(&x[4..])];
@@ -76,7 +94,7 @@ impl Church {
         }
     }
     pub fn render(&mut self, key: &mut Key, left: &mut Chunk, right: &mut Chunk) {
-        // The bellows sag and recover. More motion also engages the tremulant.
+        // The bellows sag and recover.
         let shake = 0.09 * ease((key.motion - 0.55) * 2.6);
         let wind = |k: &Key, t: f32| {
             let slow = 0.6 * sine(t * 0.31 + k.sway) + 0.4 * sine(t * 0.83);

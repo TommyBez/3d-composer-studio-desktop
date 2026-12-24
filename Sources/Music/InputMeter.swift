@@ -1,10 +1,8 @@
 import Accelerate
 import Foundation
 
-/// A fixed 448 ms history in 32 ms bins. Chunk boundaries from the microphone or
-/// detector do not affect the display and a single full-scale sample stays visible.
 package struct InputMeter: Sendable {
-    private static let frames = 1536
+    private static let frames = Session.rate * 32 / 1000
     private var remaining = Self.frames
     private var peak: Float = 0
     package private(set) var peaks = [Float](repeating: 0, count: 14)

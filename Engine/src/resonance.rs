@@ -1,7 +1,7 @@
 //! Open strings respond to force transmitted by the bridge. Each damped
 //! complex pole is tuned to one key or one of its stretched upper modes.
 //! The bank is driven by the entire keyboard, independently of note gates.
-use crate::math::{cents, pole, Noise};
+use crate::math::{cents, hertz, pole, Noise};
 use crate::simd::F4;
 use std::f32::consts::TAU;
 
@@ -14,14 +14,14 @@ struct StringMode {
 
 impl StringMode {
     fn new(index: usize, rate: f32) -> Self {
-        let mut key = Noise((index as u32 + 21).wrapping_mul(3767529413) | 1);
+        let mut key = Noise::of_key(index as u32 + 21);
         let mode = if index < 60 { 1. } else { 3. };
         let midi = if index < 60 {
             index + 36
         } else {
             index - 60 + 32
         };
-        let f0 = 440. * ((midi as f32 - 69.) / 12.).exp2();
+        let f0 = hertz(midi as u32);
         let stretching = if mode > 1. { 1.0012 } else { 1. };
         let hz = mode * f0 * stretching * cents(2.1 * key.next());
         let decay = (0.344 + 0.086 * key.next()) / (1. + hz / 1560.);
@@ -37,7 +37,6 @@ impl StringMode {
     }
 }
 
-// Four modes side by side.
 #[derive(Clone, Copy)]
 struct Quad {
     x: F4,
@@ -97,7 +96,6 @@ impl Sympathetic {
         self.target = (0.39 * length).clamp(0.035, 0.84)
     }
 
-    // Add the response to the bridge force in both channels.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         for (left, right) in left.chunks_mut(SPAN).zip(right.chunks_mut(SPAN)) {
             self.span(left, right)

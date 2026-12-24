@@ -42,6 +42,5 @@ import Testing
     #expect(result[2].expression?.first?.cents == -112)
     #expect(throws: StudioError.self) { try ScoreEdit(["transpose solo 2 selected"], in: base, selected: "solo") }
     #expect(throws: StudioError.self) { try ScoreEdit(["velocity solo 72 4 0"], in: base) }
-    #expect(base.descriptionForComposer(selected: "solo", previous: nil, selection: [c.id]).contains("2|4:64@68"))
-    #expect(try Project.decode(Project(change.session).data()) == change.session)
+    #expect(base.composerContext(selected: "solo", previous: nil, selection: [c.id]).state.contains("2|4:64@68"))
 }

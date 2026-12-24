@@ -8,40 +8,45 @@ import Testing
     var voice = Track(id: "vox", sound: "piano", color: 14)
     voice.take = Recording([0, 0.1, -0.23, 0.32], bpm: song.bpm, style: .bright, start: 1)
     song.tracks.append(voice)
+    song.tracks[0].notes[0].expression = [
+        Expression(cents: -200, pressure: 0), Expression(cents: 200, pressure: 140),
+    ]
     let bytes = try Project(song).data()
     #expect(try Project.decode(bytes) == song)
     #expect(throws: (any Error).self) { try Project.decode(bytes.dropLast()) }
-    song.tracks[8].take?.source = [Float.nan].withUnsafeBytes { Data($0) }
+    let vocal = try #require(song.index("vox"))
+    song.tracks[vocal].take?.source = [Float.nan].withUnsafeBytes { Data($0) }
     let invalid = try Project(song).data()
     #expect(throws: StudioError.self) { try Project.decode(invalid) }
 }
-@Test func checkMIDI() throws {
-    for s in [Sessions.opening] + Array(Starter.all.prefix(3)).map(\.song) {
-        let bytes = try MIDI.encode(s)
-        let song = try MIDI.decode(bytes)
-        #expect(song.meter == s.meter)
-        #expect(song.bpm == s.bpm)
-        #expect(song.chords == s.chords)
-        #expect(song.tracks.map(\.sound) == s.tracks.map(\.sound))
-        #expect(song.tracks.map(\.notes.count) == s.tracks.map(\.notes.count))
-        for (lhs, rhs) in zip(s.tracks, song.tracks) {
-            let a = lhs.notes.map { Int(($0.at * 960).rounded()) }.sorted()
-            let b = rhs.notes.map { Int(($0.at * 960).rounded()) }.sorted()
-            #expect(a == b)
-        }
-    }
-    #expect(throws: StudioError.self) {
-        try MIDI.decode(Data([0x4d, 0x54, 0x68, 0x64, 255, 255, 255, 255, 0, 1, 1, 0, 0, 128]))
-    }
+@Test func bundleDeclaresTheProjectFormat() throws {
+    let url = Assets.folder.deletingLastPathComponent().appendingPathComponent("Bundle/Info.plist")
+    let info = try #require(
+        try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+    let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
+    let exported = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+    #expect(documents.contains { $0["LSItemContentTypes"] as? [String] == [Project.identifier] })
+    let tags = try #require(
+        exported.first { $0["UTTypeIdentifier"] as? String == Project.identifier }?["UTTypeTagSpecification"]
+            as? [String: Any])
+    #expect(tags["public.filename-extension"] as? [String] == [Project.fileExtension])
+}
+/// A format 0 file of one track, 96 ticks to the beat.
+private func midi(_ events: [UInt8], headerSize: [UInt8] = [0, 0, 0, 6]) -> Data {
+    var file = Data("MThd".utf8)
+    file += headerSize + [0, 0, 0, 1, 0, 96]
+    file += Data("MTrk".utf8)
+    file += [0, 0, 0, UInt8(events.count)]
+    return file + events
+}
+@Test func aMalformedMIDIHeaderIsRefused() throws {
+    let events: [UInt8] = [0, 0x90, 60, 90, 96, 60, 0, 0, 0xff, 0x2f, 0]
+    #expect(try MIDI.decode(midi(events)).tracks.count == 1)
+    #expect(throws: StudioError.self) { try MIDI.decode(midi(events, headerSize: [255, 255, 255, 255])) }
 }
 @Test func readsRunningStatus() throws {
     let events: [UInt8] = [0, 0x90, 60, 90, 0, 64, 100, 96, 60, 0, 0, 64, 0, 0, 0xff, 0x2f, 0]
-    let file = Data(
-        [
-            0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0,
-            UInt8(events.count),
-        ] + events)
-    let s = try MIDI.decode(file)
+    let s = try MIDI.decode(midi(events))
     #expect(s.tracks.count == 1)
     #expect(s.tracks[0].notes.map(\.pitch) == [60, 64])
     #expect(s.tracks[0].notes.map(\.length) == [1, 1])
@@ -82,7 +87,7 @@ import Testing
     #expect(try Singing.analyze(pcm, rhythm: true).count == 4)
     #expect(throws: StudioError.self) { try Singing.analyze([Float](repeating: 0, count: 48000)) }
     let bright = Recording(pcm, bpm: 120, style: .bright)
-    let higher = try Singing.render(bright, in: Session())
+    let higher = try Vocals.render(bright, in: Session())
     let measured = try Singing.analyze(higher)
     #expect(higher.count == pcm.count)
     #expect(measured.map { Int($0.midi.rounded()) } == [69, 73, 73, 76])
@@ -103,8 +108,10 @@ import Testing
     let edit = try ScoreEdit(
         ["track keys organ", "rotary keys 76", "phaser keys 42", "mute top", "bpm 124"], in: original)
     #expect(original.tracks.map(\.notes) == edit.session.tracks.map(\.notes))
-    #expect(edit.session.tracks[0].rotary == 0.76)
-    #expect(edit.session.tracks[6].mute)
+    let tracks = edit.session.tracks
+    #expect(tracks.first { $0.id == "keys" }?.sound == "organ")
+    #expect(tracks.first { $0.id == "keys" }?.rotary == 0.76)
+    #expect(tracks.filter(\.mute).map(\.id) == ["top"])
     #expect(edit.session.bpm == 124)
 }
 
@@ -133,8 +140,6 @@ import Testing
     #expect(curve.contains { $0.pressure > 108 })
     #expect(n.copied(at: 2).expression == curve)
     song.tracks = [Track(id: "lead", sound: "saw", color: 3, notes: notes)]
-    let bytes = try Project(song).data()
-    #expect(try Project.decode(bytes) == song)
     let human = try MIDI.decode(MIDI.encode(song, performed: true))
     let imported = try #require(human.tracks[0].notes[0].expression)
     #expect(imported.map(\.cents) == curve.map(\.cents))
@@ -152,12 +157,7 @@ import Testing
     let events: [UInt8] = [
         0, 0xb0, 64, 127, 0, 0x90, 60, 90, 48, 60, 0, 48, 60, 96, 24, 60, 0, 72, 0xb0, 64, 0, 0, 0xff, 0x2f, 0,
     ]
-    let file = Data(
-        [
-            0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0,
-            UInt8(events.count),
-        ] + events)
-    let s = try MIDI.decode(file)
+    let s = try MIDI.decode(midi(events))
     #expect(s.tracks.count == 1)
     #expect(s.tracks[0].notes.map(\.at) == [0, 1])
     #expect(s.tracks[0].notes.map(\.length) == [1, 1])
@@ -194,7 +194,7 @@ import Testing
     #expect(mix.left[..<(at - 2)].allSatisfy { abs($0) < 0.00001 })
     #expect(mix.left[at..<(at + 100)].contains { abs($0) > 0.01 })
     #expect(mix.right.allSatisfy { abs($0) < 0.00001 })
-    #expect(mix.frames == song.frames + 144000)
+    #expect(mix.frames == song.frames + Bounce.tail(seamless: false))
 }
 
 @Test func spokenPhrasesKeepTheirOwnPreroll() throws {
@@ -277,4 +277,39 @@ import Testing
     current.tracks[0].level = 0.675
     #expect(throws: StudioError.self) { try proposal.rebased(from: base, onto: current, selected: nil) }
     #expect(throws: StudioError.self) { try ScoreEdit(["record melody", "hum vocal"], in: base) }
+}
+
+@Test func aRepeatedBroadEditDoesNotTouchAPartChangedMeanwhile() throws {
+    var base = Sessions.opening
+    base.tracks[0].solo = true
+    let proposal = try ScoreEdit(["unsolo"], in: base)
+    var current = base
+    current.tracks[1].solo = true
+    #expect(throws: StudioError.self) { try proposal.rebased(from: base, onto: current, selected: nil) }
+}
+
+@Test func everyMixControlIsInItsTable() {
+    let track = Mirror(reflecting: Track(id: "a", sound: "grand", color: 0, name: "A"))
+    #expect(track.children.count { $0.value is Double } == Track.mix.count)
+    let elsewhere: Set = ["chords", "meter", "tracks"]
+    let settings = Mirror(reflecting: Session()).children.compactMap(\.label).filter { !elsewhere.contains($0) }
+    #expect(settings.count == Session.settings.count)
+}
+
+@Test func onlyWhatAVocalSoundsLikeRendersItAgain() {
+    let song = Session()
+    var take = Recording([0.1, 0.2], bpm: 120, style: .natural)
+    let first = VocalRequest(take, in: song)
+    var next = song
+    next.chords[1] = "F"
+    #expect(first == VocalRequest(take, in: next))
+    take.trimDB = 3
+    #expect(first == VocalRequest(take, in: song))
+    take.source = Recording([0.1, 0.3], bpm: 120).source
+    #expect(first != VocalRequest(take, in: song))
+    take.style = .choir
+    #expect(VocalRequest(take, in: song) != VocalRequest(take, in: next))
+    next = song
+    next.bpm = 100
+    #expect(first != VocalRequest(take, in: next))
 }

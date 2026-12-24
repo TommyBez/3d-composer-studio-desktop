@@ -3,6 +3,7 @@
 
 from datetime import datetime
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,8 +16,7 @@ target = dist / "Examples"
 if target.is_symlink() or (target.exists() and not target.is_dir()):
     raise SystemExit("Unexpected path at dist/Examples. No files replaced.")
 
-projects = {"Night Drive": (0, 9), "After Hours": (4, 9), "Backlit": (5, 10)}
-studies = ("Seven Small Steps", "Soglia sospesa", "Sunday Letters")
+songs = json.loads(Path("Benchmarks/showcase.json").read_text())
 
 def stage(file, folder):
     if file.is_symlink() or not file.is_file() or file.stat().st_size==0:
@@ -26,16 +26,16 @@ def stage(file, folder):
 with tempfile.TemporaryDirectory(dir=".build", prefix="examples.") as work:
     final = Path(work)/"Examples"
     final.mkdir()
-    for title in (*projects, *studies):
+    for song in songs:
+        title = song["title"]
         for extension in ("orbita","wav","mid"):
             stage(source/f"{title}.{extension}",final)
-        if title in projects:
+        if "feature" in song:
             stage(source/f"{title}.mp4",final)
-            variation,count = projects[title]
             folder=final/(title+" Stems")
             folder.mkdir()
-            files=sorted((source/f"Stems-{variation}").glob("*.wav"))
-            if len(files)!=count or not files[-1].stem.endswith("Shared FX"):
+            files=sorted((source/folder.name).glob("*.wav"))
+            if len(files)!=song["feature"]["stems"] or not files[-1].stem.endswith("Shared FX"):
                 raise SystemExit(f"Check the exported stems for {title}")
             for file in files:
                 stage(file,folder)
@@ -66,4 +66,4 @@ with tempfile.TemporaryDirectory(dir=".build", prefix="examples.") as work:
         raise
     if previous:
         print("Previous examples retained in",previous)
-    print("Verified",len(hashes),"files for",len(projects)+len(studies),"sessions in",target)
+    print("Verified",len(hashes),"files for",len(songs),"sessions in",target)

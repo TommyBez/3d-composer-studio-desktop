@@ -1,9 +1,10 @@
 //! Breath-driven additive flute. The bore reinforces more partials in
 //! the low register. Air pressure, edge turbulence and finger transitions
 //! alter pitch and spectrum independently during a sustained note.
+use crate::gesture::Gesture;
 use crate::math::{saturate, sine, step, sweep, Bank, Chunk, Filter, Noise, CHUNK};
+use crate::note::{Note, Played};
 use crate::simd::F4;
-use crate::{Driver, Gesture, Note};
 
 pub(crate) struct Flute {
     gesture: Gesture,
@@ -30,86 +31,84 @@ pub(crate) struct Flute {
     tied: bool,
 }
 
-impl Flute {
-    pub fn play(n: &Note) -> (Driver, f32, f32, f32) {
-        let tied = n.glide != 0.;
-        let mut rand = Noise(n.seed);
-        let speed = (5.18 + 0.38 * rand.next()) / n.rate;
-        let level = (n.touch * 0.52 + n.v * 0.48).clamp(0.01, 1.);
-        let low = ((619. - n.hz) / 375.).clamp(0., 1.);
-        let head = ((n.hz - 530.) / 435.).clamp(0., 1.);
-        let inc = (n.hz / n.rate).min(0.432);
-        let mut strength = [
-            0.122 + 0.67 * low.powi(2),
-            0.15 + 0.15 * low,
-            0.121 + 0.083 * low,
-            0.045 + 0.19 * low,
-            0.022 + 0.117 * low,
-        ];
-        for (i, s) in strength.iter_mut().enumerate() {
-            let k = (i + 2) as f32;
-            let roll = ((0.47 - inc * k) * 18.).clamp(0., 1.);
-            *s *= (1. - 0.65 * head) * roll * (1. + 0.103 * rand.next())
-                / (1. + (k * n.hz / 3010.).powi(4));
-        }
-        let port = if tied {
-            0.17 * n.glide
-        } else {
-            -0.24 - 0.18 * rand.next()
-        };
-        let onset = if tied {
-            0.036
-        } else {
-            0.090 + 0.015 * rand.next()
-        };
-        let duration = n.gate + n.elapsed;
-        let soften = (duration * 0.24).clamp(0.019, 0.17);
-        let model = Flute {
-            gesture: n.gesture,
-            noise: rand,
-            phase: (n.elapsed * n.hz).fract(),
-            increment: inc,
-            vibrato: 0.5 + rand.next() * 0.5,
-            vibrato_speed: speed,
-            motion: n.motion,
-            low,
-            level,
-            strength,
-            air: {
-                let radiation = Filter::new((n.hz * 5.4).clamp(3600., 6200.), 0.69, n.rate);
-                let flow = Filter::new(13.45, 0.74, n.rate);
-                Bank::new([flow, radiation, radiation, radiation])
-            },
-            body: {
-                let bore = Filter::new(n.hz * 1.022, 7.3, n.rate);
-                let edge = Filter::new((n.hz * 2.88).clamp(1020., 3270.), 1.56, n.rate);
-                let hiss = Filter::new((n.hz * 6.8).clamp(2380., 5800.), 1.26, n.rate);
-                Bank::new([bore, edge, hiss, hiss])
-            },
-            start: (n.elapsed / onset).min(1.),
-            start_step: 1. / (onset * n.rate),
-            released: 1. - n.gate / soften,
-            release_step: 1. / (soften * n.rate),
-            age: n.elapsed / duration,
-            age_step: 1. / (duration * n.rate),
-            tongue: if tied { 0.27 } else { 1. },
-            tied,
-            drift: if n.gesture.present() {
-                0.
-            } else {
-                (port / 12.).exp2() - 1.
-            },
-        };
-        (
-            Driver::Flute(model),
-            if tied { 0.011 } else { 0.024 },
-            if tied { 0.141 } else { 0.189 },
-            0.15 * n.v,
-        )
+pub fn play(n: &Note) -> Played<Flute> {
+    let tied = n.glide != 0.;
+    let mut rand = Noise(n.seed);
+    let speed = (5.18 + 0.38 * rand.next()) / n.rate;
+    let level = (n.touch * 0.52 + n.v * 0.48).clamp(0.01, 1.);
+    let low = ((619. - n.hz) / 375.).clamp(0., 1.);
+    let head = ((n.hz - 530.) / 435.).clamp(0., 1.);
+    let inc = (n.hz / n.rate).min(0.432);
+    let mut strength = [
+        0.122 + 0.67 * low.powi(2),
+        0.15 + 0.15 * low,
+        0.121 + 0.083 * low,
+        0.045 + 0.19 * low,
+        0.022 + 0.117 * low,
+    ];
+    for (i, s) in strength.iter_mut().enumerate() {
+        let k = (i + 2) as f32;
+        let roll = ((0.47 - inc * k) * 18.).clamp(0., 1.);
+        *s *= (1. - 0.65 * head) * roll * (1. + 0.103 * rand.next())
+            / (1. + (k * n.hz / 3010.).powi(4));
     }
+    let port = if tied {
+        0.17 * n.glide
+    } else {
+        -0.24 - 0.18 * rand.next()
+    };
+    let onset = if tied {
+        0.036
+    } else {
+        0.090 + 0.015 * rand.next()
+    };
+    let duration = n.gate + n.elapsed;
+    let soften = (duration * 0.24).clamp(0.019, 0.17);
+    let model = Flute {
+        gesture: n.gesture,
+        noise: rand,
+        phase: (n.elapsed * n.hz).fract(),
+        increment: inc,
+        vibrato: 0.5 + rand.next() * 0.5,
+        vibrato_speed: speed,
+        motion: n.motion,
+        low,
+        level,
+        strength,
+        air: {
+            let radiation = Filter::new((n.hz * 5.4).clamp(3600., 6200.), 0.69, n.rate);
+            let flow = Filter::new(13.45, 0.74, n.rate);
+            Bank::new([flow, radiation, radiation, radiation])
+        },
+        body: {
+            let bore = Filter::new(n.hz * 1.022, 7.3, n.rate);
+            let edge = Filter::new((n.hz * 2.88).clamp(1020., 3270.), 1.56, n.rate);
+            let hiss = Filter::new((n.hz * 6.8).clamp(2380., 5800.), 1.26, n.rate);
+            Bank::new([bore, edge, hiss, hiss])
+        },
+        start: (n.elapsed / onset).min(1.),
+        start_step: 1. / (onset * n.rate),
+        released: 1. - n.gate / soften,
+        release_step: 1. / (soften * n.rate),
+        age: n.elapsed / duration,
+        age_step: 1. / (duration * n.rate),
+        tongue: if tied { 0.27 } else { 1. },
+        tied,
+        drift: if n.gesture.present() {
+            0.
+        } else {
+            (port / 12.).exp2() - 1.
+        },
+    };
+    Played {
+        model,
+        rise: if tied { 0.011 } else { 0.024 },
+        tail: if tied { 0.141 } else { 0.189 },
+        gain: 0.15 * n.v,
+    }
+}
 
-    // Only the noise, the filters and the two phases depend on the previous
-    // sample. Everything between them is evaluated for a chunk at a time.
+impl Flute {
     pub fn render(&mut self, left: &mut Chunk, right: &mut Chunk) {
         const ZERO: Chunk = [0.; CHUNK];
         let (mut bend, mut pressure) = (ZERO, ZERO);

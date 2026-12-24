@@ -21,8 +21,10 @@ int main(int argc, char** argv) {
     p.print_progress = p.print_timestamps = p.print_realtime = false;
     if (argc > 2) p.audio_ctx = atoi(argv[2]);
     if (argc > 3) p.single_segment = true;
-    for (int i = -1; i < 17; ++i) {
+    // Take the phrases of speech.mjs in order. The first one runs twice, to separate the warmup.
+    for (int i = -1;; ++i) {
         std::ifstream src(".build/speech/"+std::to_string(std::max(i,0))+".16000", std::ios::binary);
+        if (i > 0 && !src) break;
         int16_t s;
         std::vector<float> audio;
         while (src.read((char*)&s, 2)) audio.push_back(s/32768.f);

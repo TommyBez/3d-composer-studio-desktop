@@ -1,9 +1,9 @@
 import Music
-import StageKit
 import SwiftUI
 
 struct Editor: View {
     @Bindable var studio: Studio
+    private var layout: Layout { studio.layout }
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
@@ -13,36 +13,31 @@ struct Editor: View {
                             if tab == .piano, let id = studio.selected {
                                 studio.openEditor(id)
                             } else {
-                                studio.tab = tab
+                                layout.tab = tab
                             }
                         } label: {
                             HStack(spacing: 7) {
                                 Image(systemName: tab.icon).font(.ui(12, .medium))
-                                if geo.size.width > 705 || studio.tab == tab {
+                                if geo.size.width > 705 || layout.tab == tab {
                                     Text(tab.rawValue).font(.ui(12.5, .medium))
                                 }
                             }
                             .frame(height: 27).padding(.horizontal, 9)
                             .background(
                                 RoundedRectangle(cornerRadius: 7)
-                                    .fill(studio.tab == tab ? Color.white.opacity(0.085) : .clear))
+                                    .fill(layout.tab == tab ? Color.white.opacity(0.085) : .clear))
                         }
-                        .buttonStyle(ControlStyle(active: tab == studio.tab, selected: .bright, base: .quiet))
+                        .buttonStyle(ControlStyle(active: tab == layout.tab, selected: .bright, base: .quiet))
                         .help(tab.rawValue)
-                        .disabled(tab == .piano && (studio.track == nil || studio.track?.isAudio == true))
+                        .disabled(tab == .piano && studio.noteTrack == nil)
                     }
                     Spacer(minLength: 3)
-                    if studio.tab != .mixer {
-                        if studio.tab == .piano {
+                    if layout.tab != .mixer {
+                        if layout.tab == .piano {
                             if geo.size.width > 888 {
                                 Menu {
-                                    ForEach(
-                                        [
-                                            (0.125, "1/32"), (0.25, "1/16"), (0.5, "1/8"), (1, "1/4"), (2, "1/2"),
-                                            (4, "1"),
-                                        ], id: \.0
-                                    ) { pair in
-                                        Button(pair.1) { studio.noteLength = pair.0 }
+                                    ForEach(NoteValue.lengths, id: \.beats) { value in
+                                        Button(value.label) { studio.noteLength = value.beats }
                                     }
                                 } label: {
                                     Label("Length", systemImage: "music.note").font(.ui(11))
@@ -50,38 +45,24 @@ struct Editor: View {
                                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                                 .help("New note length")
                             }
-                            Glyph("pencil", "Pencil (P)", size: 14, box: 24, active: studio.pen) {
-                                studio.pen.toggle()
-                            }
-                            Glyph(
-                                "square.grid.3x3.topleft.filled", "Quantize selection or part (Q)", size: 13,
-                                box: 24
-                            ) { studio.quantizeNotes() }
-                            Glyph("circle.grid.2x2", "Snap to grid (G)", size: 13, box: 24, active: studio.snap) {
-                                studio.snap.toggle()
-                            }
+                            Glyph("pencil", .pencil, studio, size: 14, box: 24, active: studio.pen)
+                            Glyph("square.grid.3x3.topleft.filled", .quantize, studio, size: 13, box: 24)
+                            Glyph("circle.grid.2x2", .snap, studio, size: 13, box: 24, active: studio.snap)
                             Menu {
-                                ForEach(
-                                    [
-                                        (1.0, "1/4"), (0.5, "1/8"), (1.0 / 3, "1/8 T"), (0.25, "1/16"),
-                                        (1.0 / 6, "1/16 T"), (0.125, "1/32"),
-                                    ], id: \.0
-                                ) { v in
-                                    Button(v.1) { studio.quantize = v.0 }
+                                ForEach(NoteValue.grid, id: \.beats) { value in
+                                    Button(value.label) { studio.quantize = value.beats }
                                 }
                             } label: {
                                 Text(
-                                    [
-                                        1.0: "1/4", 0.5: "1/8", 1.0 / 3: "1/8 T", 0.25: "1/16", 1.0 / 6: "1/16 T",
-                                        0.125: "1/32",
-                                    ][studio.quantize] ?? "1/16"
+                                    NoteValue.grid.first { $0.beats == studio.quantize }?.label
+                                        ?? studio.quantize.short
                                 )
                                 .font(.digits(11))
                             }
                             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
                         } else {
                             Button {
-                                studio.panel = .harmony(studio.bar)
+                                layout.panel = .harmony(studio.bar)
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "metronome").font(.ui(12))
@@ -111,37 +92,42 @@ struct Editor: View {
                         ThinRule(h: 16).padding(.horizontal, 4)
                     }
                     Glyph(
-                        studio.stageHidden
+                        layout.stageHidden
                             ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                        "Expand editor (⇧E)", size: 13, box: 26
-                    ) { studio.stageHidden.toggle() }
-                    Glyph("xmark", "Close editor (E)", size: 12, box: 22) { studio.toggleEditor() }
+                        .expandEditor, studio, size: 13, box: 26)
+                    Glyph("xmark", Command.editor.hint("Close editor"), size: 12, box: 22) { layout.toggleEditor() }
                 }
                 .padding(.horizontal, 14).frame(height: 44).frame(maxWidth: .infinity)
             }
             .frame(height: 44)
             Line()
-            if studio.tab == .mixer {
-                Mixer(studio: studio)
+            if layout.tab == .mixer {
+                Mixer(studio: studio, effects: effects)
             } else if studio.song.tracks.isEmpty {
                 VStack(spacing: 13) {
                     Text("Start with a sound").font(.ui(17, .semibold))
                     HStack {
-                        Button("Add instrument") { studio.panel = .instruments(nil) }.buttonStyle(MainAction())
-                        Button("Browse examples") { studio.panel = .library }
+                        Button("Add instrument") { layout.panel = .instruments(nil) }.buttonStyle(MainAction())
+                        Button("Browse examples") { layout.panel = .library }
                             .buttonStyle(MainAction(primary: false))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GridHost(
-                    studio: studio, version: studio.revision, focus: studio.selected, notes: studio.selectedNotes,
-                    tab: studio.tab, zoom: studio.zoom,
-                    beat: studio.monitor.position, grid: studio.quantize, pen: studio.pen)
-                if studio.tab == .piano { NoteStrip(studio: studio) }
+                    studio: studio,
+                    state: ScoreState(
+                        version: studio.revision, focus: studio.selected, notes: studio.selectedNotes,
+                        tab: layout.tab, zoom: studio.zoom, step: studio.quantize, pen: studio.pen),
+                    beat: studio.monitor.position)
+                if layout.tab == .piano { NoteStrip(studio: studio) }
             }
         }
         .background(Color.shell)
+    }
+    /// How many effect knobs fit in a mixer strip.
+    private var effects: Int {
+        layout.stageHidden || layout.editorHeight > 334 ? 2 : layout.editorHeight > 280 ? 1 : 0
     }
 }
 
@@ -191,19 +177,13 @@ private struct NoteStrip: View {
 }
 private struct GridHost: NSViewRepresentable {
     let studio: Studio
-    var version: UInt64
-    var focus: String?
-    var notes: Set<UUID>
-    var tab: WorkspaceTab
-    var zoom: CGFloat
-    var beat, grid: Double
-    var pen: Bool
+    let state: ScoreState
+    let beat: Double
     func makeNSView(context: Context) -> ScoreScroll {
         ScoreScroll(studio)
     }
     func updateNSView(_ scroll: ScoreScroll, context: Context) {
-        scroll.sync(
-            version: version, focus: focus, notes: notes, tab: tab, zoom: zoom, beat: beat, grid: grid, pen: pen)
+        scroll.sync(state, beat: beat)
     }
 }
 @MainActor private final class ScoreScroll: NSScrollView {
@@ -232,25 +212,14 @@ private struct GridHost: NSViewRepresentable {
         super.layout()
         gridView.layoutGrid(contentSize)
     }
-    func sync(
-        version: UInt64, focus: String?, notes: Set<UUID>, tab: WorkspaceTab, zoom: CGFloat, beat: Double,
-        grid: Double, pen: Bool
-    ) {
-        let resized = gridView.zoom != zoom || gridView.layoutMode != tab || gridView.key != focus
-        let refresh =
-            resized || version != gridView.version || gridView.selection != notes || gridView.step != grid
-            || gridView.pen != pen
+    func sync(_ state: ScoreState, beat: Double) {
+        let old = gridView.state
+        let resized = old.zoom != state.zoom || old.tab != state.tab || old.focus != state.focus
         let left = contentView.bounds.minX
-        let ratio = gridView.zoom > 0 ? zoom / gridView.zoom : 1
-        gridView.version = version
-        gridView.zoom = zoom
-        gridView.layoutMode = tab
-        gridView.selection = notes
-        gridView.key = focus
-        gridView.step = grid
-        gridView.pen = pen
+        let ratio = state.zoom / old.zoom
         gridView.beat = beat
-        if refresh {
+        if state != old {
+            gridView.state = state
             gridView.layoutGrid(contentSize, center: resized)
             if ratio != 1 { gridView.scroll(CGPoint(x: left * ratio, y: contentView.bounds.minY)) }
             gridView.needsDisplay = true

@@ -6,11 +6,29 @@ pub type Stereo = (f32, f32);
 // Voices always render whole chunks counted from their own first sample, so
 // the output does not depend on how the host splits a quantum around events.
 pub const CHUNK: usize = 32;
+/// The longest segment that the mixer renders at once.
+pub const BLOCK: usize = 512;
 pub type Chunk = [f32; CHUNK];
 
 #[inline]
 pub fn cents(value: f32) -> f32 {
     (value / 1200.0).exp2()
+}
+
+pub fn hertz(midi: u32) -> f32 {
+    440. * ((midi as f32 - 69.) / 12.).exp2()
+}
+
+// How far a stiff string stretches its k-th partial. The fundamental keeps
+// its pitch.
+#[inline]
+pub fn stretch(k: f32, stiffness: f32) -> f32 {
+    ((1. + stiffness * k * k) / (1. + stiffness)).sqrt()
+}
+
+pub fn ease(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
 }
 
 #[inline]
@@ -47,8 +65,6 @@ pub fn step(p: &mut f32, dx: f32) -> f32 {
     *p
 }
 
-// Replace the speeds of a slow oscillator with its phases. A chunk is a tiny
-// part of its cycle, so most of them need no check for the end of the cycle.
 #[inline(always)]
 pub fn sweep(p: &mut f32, speeds: &mut Chunk) {
     if *p < 0.9 && speeds.iter().all(|dx| *dx < 0.003) {
@@ -63,7 +79,6 @@ pub fn sweep(p: &mut f32, speeds: &mut Chunk) {
     }
 }
 
-// Sine and cosine of an harmonic from those of two lower ones.
 #[inline(always)]
 pub fn harmonic(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     (a.0 * b.1 + a.1 * b.0, a.1 * b.1 - a.0 * b.0)
@@ -82,7 +97,6 @@ pub fn saw(phase: f32, dx: f32) -> f32 {
     2.0 * phase - 1.0 + after * after - before * before
 }
 
-// Four saws, or four samples of one.
 #[inline(always)]
 pub fn saws(phase: F4, dx: F4) -> F4 {
     let one = F4::splat(1.);
@@ -112,6 +126,10 @@ pub fn saturate(x: f32) -> f32 {
 #[derive(Clone, Copy)]
 pub struct Noise(pub u32);
 impl Noise {
+    // What belongs to a key and is the same at every stroke.
+    pub fn of_key(key: u32) -> Self {
+        Self(key.wrapping_mul(3767529413) | 1)
+    }
     #[inline]
     pub fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
@@ -119,6 +137,16 @@ impl Noise {
         self.0 ^= self.0 << 5;
         (self.0 as i32 as f32) * (1.0 / 2147483648.0)
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct Resonance {
+    pub hz: f32,
+    pub q: f32,
+    pub gain: f32,
+}
+pub const fn resonance(hz: f32, q: f32, gain: f32) -> Resonance {
+    Resonance { hz, q, gain }
 }
 
 // Topology-preserving state variable filter. Coefficients are set outside
@@ -160,7 +188,6 @@ impl Filter {
     }
 }
 
-// Four independent filters advancing together.
 pub struct Bank {
     keep: F4,
     cross: F4,
@@ -181,7 +208,6 @@ impl Bank {
             s2: F4::splat(0.),
         }
     }
-    // Change the coefficients without resetting the state.
     pub fn tune(&mut self, filters: [Filter; 4]) {
         let (s1, s2) = (self.s1, self.s2);
         *self = Self {
@@ -219,7 +245,6 @@ impl Lowpass {
             s2: F4::splat(0.),
         }
     }
-    // Change the coefficients without resetting the state.
     pub fn tune(&mut self, design: Filter) {
         self.design = design;
     }
@@ -269,10 +294,8 @@ const LANES: usize = CHUNK / 4;
 
 #[derive(Clone, Copy, Default)]
 struct Partial {
-    // The phasor before the current chunk and its rotation over one chunk.
     state: (f64, f64),
     turn: (f64, f64),
-    // Damped rotations by one to eight samples.
     sin: [f32; 8],
     cos: [f32; 8],
     // y[n] = near * y[n - 4] - far * y[n - 8]
@@ -334,7 +357,6 @@ impl Modes {
         self.partials[self.count] = p;
         self.count += 1;
     }
-    // Partials with the same position share one pass over the stereo bus.
     pub fn arrange(&mut self) {
         self.partials[..self.count].sort_unstable_by(|a, b| a.pan.total_cmp(&b.pan));
     }
@@ -481,4 +503,18 @@ fn ring<const N: usize, const MIXED: bool>(
 #[inline(always)]
 fn rotate(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sine_stays_accurate_over_many_turns() {
+        for step in -300..300 {
+            let x = step as f32 * 0.01;
+            assert!((sine(x) - (TAU * x).sin()).abs() < 0.00001);
+            assert!((sines(F4::splat(x)).first() - (TAU * x).sin()).abs() < 0.00001);
+        }
+    }
 }

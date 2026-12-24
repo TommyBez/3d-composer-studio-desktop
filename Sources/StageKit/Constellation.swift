@@ -2,39 +2,9 @@ import Foundation
 import Music
 import simd
 
-package enum Spectrum {
-    // Encoded as display RGB, shared by Metal, the mixer and the piano roll.
-    package static let colors: [UInt32] = [
-        0xFF7E6C, 0x4CDAFF, 0xFFB64B, 0x61E5AE, 0xAD92FF, 0xFFE979, 0x7FA2FF, 0xF780CE,
-        0xD5FB6B, 0x45E5DD, 0xFF8FAD, 0xC594FA, 0x81CEFF, 0xFFA870, 0x9FE59B, 0xA6BDF0,
-    ]
-    package static func rgb(_ index: Int) -> SIMD3<Float> {
-        let c = colors[max(0, index) % colors.count]
-        return SIMD3(Float(c >> 16), Float((c >> 8) & 255), Float(c & 255)) / 255
-    }
-}
-
-package struct Lens: Equatable, Sendable {
-    package var zoom: Float = 1
-    package var roll: Float = 0
-    package var offset = SIMD2<Float>.zero
-    package var motion: Float = 1
-    package var glow: Float = 1
-    package var mode: Int = 0
-    package var rings = true
-    package init() {}
-    package static let names = ["Nebula", "Polar night", "Solar flare", "Halo"]
-}
-
-struct Instance {
-    var position: SIMD4<Float>  // centre, twist
-    var radius: SIMD4<Float>  // half sizes and bevel
-    var color: SIMD4<Float>  // RGB, brightness
-    var detail: SIMD4<Float>  // surface, highlight, roll, stable variation
-}
-
 struct CelestialNote {
     var at, duration, offset, velocity, seed: Float
+    var drumSize: Float = 0
     var pitch: Int
 }
 struct Voice {
@@ -54,22 +24,21 @@ struct Voice {
         color = Spectrum.rgb(t.color)
         if t.isAudio {
             family = .audio
-        } else if t.instrument.family == "Synths" && t.notes.contains(where: { $0.expression != nil }) {
-            family = .wind
         } else {
             switch t.instrument.family {
-            case "Basses": family = .bass
-            case "Drum kits": family = .drums
-            case "Percussion": family = .percussion
-            case "Guitars & plucked": family = .guitar
-            case "Strings", "Pads & textures": family = .strings
-            case "Woodwinds", "Brass", "Voices": family = .wind
-            case "Mallets & bells": family = .bell
-            default: family = .keys
+            case .keyboards: family = .keys
+            case .synths: family = t.notes.contains { $0.expression != nil } ? .wind : .keys
+            case .basses: family = .bass
+            case .kits: family = .drums
+            case .percussion: family = .percussion
+            case .plucked: family = .guitar
+            case .strings: family = .strings
+            case .woodwinds, .brass, .voices: family = .wind
+            case .mallets: family = .bell
             }
         }
         let degrees: [Float] = [12, -83, 175, -29, 52, 136, 95, -140]
-        if count <= 8 {
+        if count <= degrees.count {
             angle = degrees[position] * .pi / 180
         } else {
             angle = 0.21 + Float(position) / Float(count) * 2 * .pi
@@ -103,13 +72,15 @@ struct Voice {
             let pitch = e.note.pitch
             let dt = min(14, Float(e.length) / span)
             let offset: Float
+            var drumSize: Float = 0
             switch family {
             case .drums:
                 switch pitch {
-                case 35, 36: offset = -0.105
-                case 37...40: offset = 0
-                case 42, 44, 46: offset = 0.104
-                default: offset = 0.174
+                case ..<35: (offset, drumSize) = (0.174, 0.063)
+                case 35, 36: (offset, drumSize) = (-0.105, 0.063)
+                case 37...40: (offset, drumSize) = (0, 0.049)
+                case 42, 44, 46: (offset, drumSize) = (0.104, 0.032)
+                default: (offset, drumSize) = (0.174, 0.032)
                 }
             case .percussion: offset = Float(pitch % 3) * 0.045
             case .bass: offset = Float(pitch - center).clamped(-12, 12) * 0.008
@@ -118,7 +89,7 @@ struct Voice {
             notes.append(
                 CelestialNote(
                     at: Float(e.frame) / span, duration: dt, offset: offset, velocity: e.velocity,
-                    seed: Float(e.seed & 4095) / 4096, pitch: pitch))
+                    seed: Float(e.seed & 4095) / 4096, drumSize: drumSize, pitch: pitch))
             gate = max(gate, dt)
         }
         events = notes
@@ -131,15 +102,14 @@ package struct StageHit: Equatable, Sendable {
     package let pitch: Int?
     package let bar: Int
 }
-/// A curved note in the last rendered frame. Its screen-space samples
-/// are needed only under the pointer, never to draw the scene or a movie.
 private struct Pick {
     let angle, spin, distance, near, halfLength, size: Float
     let hit: StageHit
 }
 
-/// Build once per score change, and cull against the visible time window each frame.
 package final class Constellation {
+    static let maxInstances = 3400
+    private static let nearPlane: Float = 0.32
     var voices: [Voice] = []
     private var previous: Session?
     private var prepared: [Voice?] = []
@@ -152,22 +122,16 @@ package final class Constellation {
     var light: Float = 0
     var lastBeat: Float = 0
     var beatUnit: Float = 1
-    package private(set) var version: UInt64 = 0
     package init() {}
-    package func update(_ score: Session, revision: UInt64 = 0) {
-        let solo = score.hasSolo
+    package func update(_ score: Session) {
         var next = [Voice]()
         let reuse = previous.flatMap {
             score.hasSameTiming(as: $0) && score.tracks.count == $0.tracks.count ? $0 : nil
         }
         if reuse == nil { prepared = Array(repeating: nil, count: score.tracks.count) }
         for (i, t) in score.tracks.enumerated() {
-            if let old = reuse?.tracks[i],
-                old.id != t.id || old.sound != t.sound || old.notes != t.notes || old.take != t.take
-            {
-                prepared[i] = nil
-            }
-            if t.mute || (solo && !t.solo) || t.level <= 0 { continue }
+            if let old = reuse?.tracks[i], !old.playsSameNotes(as: t) || old.take != t.take { prepared[i] = nil }
+            if !score.audible(t) || t.level <= 0 { continue }
             var voice = prepared[i] ?? Voice(track: t, session: score, position: i, count: score.tracks.count)
             voice.color = Spectrum.rgb(t.color)
             prepared[i] = voice
@@ -178,7 +142,6 @@ package final class Constellation {
         length = Float(score.beats)
         beatUnit = Float(score.meter.beat)
         barLength = Float(score.meter.bar)
-        version = revision
     }
     package func hit(x: Double, y: Double) -> StageHit? {
         let point = SIMD2(Float(x), Float(y))
@@ -188,8 +151,6 @@ package final class Constellation {
         var nearest = Float.infinity
         var result: StageHit?
         for pick in picks where pick.near < nearest {
-            // Conservatively reject notes outside the pointer's radial band
-            // before evaluating their spiral, also with a non-square viewport.
             let r = max(0.023, pick.size * 0.84 / pick.near * wide)
             let padding = r / narrow + 0.00001
             let length = 2 * pick.halfLength
@@ -202,7 +163,7 @@ package final class Constellation {
             for j in 0..<count {
                 let depth = pick.near + length * (Float(j) + 0.5) / Float(count)
                 if depth >= nearest { break }
-                let angle = pick.angle + pick.spin * log(depth)
+                let angle = pick.angle + pick.spin * log(depth)  // spiral in Stage.metal
                 let k = pick.distance / depth
                 let px = cos(angle) * k * projection.x + origin.x
                 let py = sin(angle) * k * projection.y + origin.y
@@ -231,13 +192,13 @@ package final class Constellation {
         lastBeat = b / beatUnit
         let t = time * lens.motion
         let horizon: Float = 22
-        let speed: Float = 0.59
-        let maxPerVoice = min(950, 3400 / max(1, voices.count))
+        let speed = Shader.depthPerBeat
+        let maxPerVoice = min(950, Self.maxInstances / max(1, voices.count))
         for voice in voices where !voice.events.isEmpty {
             let selected = focus == voice.id
             let size = voice.scale
             let phase = voice.angle + lens.roll + 0.043 * sin(t * 0.17)
-            let spin: Float = (lens.mode == 3 ? 0.26 : 0.219) + 0.127 * sin(t * 0.124 + phase * 2)
+            let spin: Float = (lens.mode == .halo ? 0.26 : 0.219) + 0.127 * sin(t * 0.124 + phase * 2)
             var remaining = maxPerVoice
             var cycle = floor((b - voice.maxGate - 1) / length) * length
             while cycle < b + horizon && remaining > 0 {
@@ -253,7 +214,7 @@ package final class Constellation {
                     let n = voice.events[i]
                     if n.at >= right || remaining <= 0 { break }
                     let dt = n.at + cycle - b
-                    let depth = 1.24 + dt * speed
+                    let depth = Shader.strikeDepth + dt * speed
                     if depth + n.duration * speed < 0.46 { continue }
                     let vel = n.velocity
                     let energy = 0.54 + 0.64 * vel
@@ -262,32 +223,31 @@ package final class Constellation {
                     var h: Float
                     var d: Float
                     var curve: Float
-                    var kind: Float = 0
+                    var surface = Surface.plain
                     var angle = phase + n.offset * size
                     var dist: Float = 1
                     var tilt: Float = 0
                     switch voice.family {
                     case .drums:
-                        let drum: Float = n.pitch <= 36 ? 0.063 : (n.pitch <= 40 ? 0.049 : 0.032)
-                        w = drum * s
+                        w = n.drumSize * s
                         h = w
                         d = w
                         curve = w
-                        kind = 1
+                        surface = .orb
                         dist = 1.02 - 0.19 * n.offset
                     case .percussion:
                         w = 0.045 * s
                         h = 0.045 * s
                         d = 0.045
                         curve = w
-                        kind = 1
+                        surface = .orb
                         dist = 1.035
                     case .bell:
                         w = 0.091 * s
                         h = 0.020 * s
                         d = 0.051
                         curve = h
-                        kind = 2
+                        surface = .glass
                         tilt = -0.24
                         dist = 1.015
                     case .bass:
@@ -310,7 +270,7 @@ package final class Constellation {
                         d = max(0.047, n.duration * speed * 0.477)
                         curve = h
                         dist = 0.98 + 0.32 * n.offset
-                        kind = 2
+                        surface = .glass
                     case .guitar:
                         w = 0.048 * s
                         h = 0.043 * s
@@ -323,7 +283,7 @@ package final class Constellation {
                         h = 0.04 * s
                         d = max(0.061, n.duration * speed * 0.48)
                         curve = w
-                        kind = 2
+                        surface = .glass
                         angle -= 0.04
                         dist = 1.015
                     case .audio:
@@ -333,9 +293,9 @@ package final class Constellation {
                         curve = 0.009 * s
                     }
                     var near = depth
-                    if near < 0.32 {
-                        d -= (0.32 - near) / 2
-                        near = 0.32
+                    if near < Self.nearPlane {
+                        d -= (Self.nearPlane - near) / 2
+                        near = Self.nearPlane
                     }
                     if d < 0.005 { continue }
                     let strike: Float = dt <= 0 ? exp(dt * 5) : (dt < 0.18 ? exp(-dt * 38) : 0)
@@ -344,7 +304,7 @@ package final class Constellation {
                     let focusGain: Float = focus == nil ? 1 : (selected ? 1.24 : 0.73)
                     let gain =
                         energy * focusGain * min(1, (horizon - dt) * 0.43)
-                        * min(1, max(0, (near + d * 2 - 0.32) * 4))
+                        * min(1, max(0, (near + d * 2 - Self.nearPlane) * 4))
                     if gain < 0.01 { continue }
                     h *= 1 + 0.12 * accent
                     w *= 1 + 0.09 * accent
@@ -354,7 +314,8 @@ package final class Constellation {
                     instances.append(
                         Instance(
                             position: SIMD4(x, y, z, spin), radius: SIMD4(w, h, d, min(curve, min(d, min(h, w)))),
-                            color: SIMD4(voice.color, gain), detail: SIMD4(kind, accent, tilt, n.seed)))
+                            color: SIMD4(voice.color, gain),
+                            detail: SIMD4(Float(surface.rawValue), accent, tilt, n.seed)))
                     remaining -= 1
                     if view != nil && dt < 6 {
                         let hit = StageHit(

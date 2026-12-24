@@ -1,14 +1,13 @@
 //! Stereo strip and shared time-based sends. All delay memory is reserved on construction.
-use crate::math::{sine, step};
-use crate::mixer::Strip;
-use crate::BLOCK;
+use crate::abi::{StripSettings, RATE};
+use crate::math::{sine, step, BLOCK};
 use std::f32::consts::TAU;
 
 pub type Pair = [f32; 2];
 pub struct Bus {
     pub dry: [Pair; BLOCK],
-    pub room: [Pair; BLOCK],
-    pub echo: [Pair; BLOCK],
+    room: [Pair; BLOCK],
+    echo: [Pair; BLOCK],
     pub reduction: [f32; BLOCK],
 }
 impl Default for Bus {
@@ -53,19 +52,19 @@ impl StripFX {
         }
     }
     #[inline]
-    fn filter(&mut self, mut x: Pair, s: &Strip) -> Pair {
+    fn filter(&mut self, mut x: Pair, s: &StripSettings) -> Pair {
         let w = s.width;
         let mid = (x[0] + x[1]) * 0.5;
         let side = (x[0] - x[1]) * 0.5 * w;
         x = [mid + side, mid - side];
         let wobble = if s.phaser > 0. {
-            step(&mut self.phase, 0.225 / 48000.)
+            step(&mut self.phase, 0.225 / RATE)
         } else {
             0.
         };
         let rotation = if s.rotary > 0. {
             self.rotor[self.at] = x;
-            step(&mut self.spin, (0.6 + 6.1 * s.rotary * s.rotary) / 48000.)
+            step(&mut self.spin, (0.6 + 6.1 * s.rotary * s.rotary) / RATE)
         } else {
             0.
         };
@@ -102,7 +101,14 @@ impl StripFX {
         self.at = (self.at + 1) & 255;
         x
     }
-    pub fn mix(&mut self, strip: &Strip, l: &[f32], r: &[f32], bus: &mut Bus, duck: f32) -> f32 {
+    pub fn mix(
+        &mut self,
+        strip: &StripSettings,
+        l: &[f32],
+        r: &[f32],
+        bus: &mut Bus,
+        duck: f32,
+    ) -> f32 {
         let theta = strip.pan * TAU * 0.25;
         let amp = strip.level * std::f32::consts::SQRT_2;
         let gains = [amp * theta.cos(), amp * theta.sin()];
@@ -152,7 +158,7 @@ impl Line {
             buf: vec![0.; n],
             pos: 0,
             low: 0.,
-            feedback: (-6.91 * n as f32 / (48000. * 2.65)).exp(),
+            feedback: (-6.91 * n as f32 / (RATE * 2.65)).exp(),
         }
     }
     fn clear(&mut self) {
@@ -192,7 +198,7 @@ impl Returns {
             room: [1493, 1709, 1951, 2137, 2381, 2683, 2851, 3011].map(Line::new),
             diffuser: [167, 397, 613, 233, 421, 697].map(Line::new),
             predelay: [813, 889].map(Line::new),
-            delay: vec![[0.; 2]; 96004],
+            delay: vec![[0.; 2]; 2 * RATE as usize + 4],
             echo_filter: [0.; 2],
             pos: 0,
             detector: 0.,
@@ -239,7 +245,7 @@ impl Returns {
         output: &mut [f32],
         mut curve: Option<&mut [f32; BLOCK]>,
     ) {
-        let time = (48000. * 45. / bpm).round() as usize;
+        let time = (RATE * 45. / bpm).round() as usize;
         let size = self.delay.len();
         if !self.initialized {
             self.volume = master;
@@ -265,7 +271,6 @@ impl Returns {
             };
             self.detector += coef * (power - self.detector);
             self.volume += (master - self.volume) * 0.003;
-            // Soft-knee stereo bus, then the independent oversampled peak limiter.
             let norm = 1. + 10. * self.detector;
             let g = self.volume * 1.35 / norm.sqrt().sqrt();
             if let Some(values) = curve.as_deref_mut() {

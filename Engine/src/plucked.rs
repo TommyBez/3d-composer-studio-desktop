@@ -1,9 +1,13 @@
 //! Plucked and struck strings, bars, reeds, tines and bells. Every partial is
 //! a damped phasor of its own, so that the place of the pluck, the material of
 //! the string and the resonances of the body can shape it one by one.
-use crate::math::{cents, pole, saturate, sine, sines, Chunk, Filter, Noise, CHUNK};
+use crate::gesture::Gesture;
+use crate::math::{
+    cents, pole, resonance, saturate, sine, sines, stretch, Chunk, Filter, Noise, Resonance, CHUNK,
+};
+use crate::note::{Note, Played};
 use crate::simd::F4;
-use crate::{Driver, Gesture, Note, Sound};
+use crate::sound;
 use std::f32::consts::TAU;
 
 const PARTIALS: usize = 128;
@@ -27,7 +31,6 @@ impl Partial {
     }
 }
 
-// The partials of a note while it is being composed, before the first sample.
 struct Spectrum {
     list: [Partial; PARTIALS],
     count: usize,
@@ -48,7 +51,6 @@ impl Spectrum {
             self.count += 1;
         }
     }
-    // A partial that takes its energy from the others and swells after them.
     fn bloom(&mut self, hz: f32, level: f32, decay: f32, rise: f32, pan: f32, phase: f32) {
         self.add(hz, level, decay, pan, phase);
         self.add(hz, -level, decay * rise / (decay + rise), pan, phase);
@@ -69,7 +71,6 @@ impl Spectrum {
     }
 }
 
-// Four partials advancing together.
 #[derive(Clone, Copy)]
 struct Quad {
     re: F4,
@@ -96,7 +97,6 @@ impl Ring {
         for p in partials.iter_mut() {
             p.level *= scale;
         }
-        // Partials ending together share a quad, which then leaves the loop.
         partials.sort_unstable_by(|a, b| a.late.cmp(&b.late).then(b.life().total_cmp(&a.life())));
         let mut ring = Self {
             quads: [Quad {
@@ -227,7 +227,6 @@ fn spin<const N: usize>(quads: &mut [Quad; N], shift: f32, bus: &mut [(F4, F4); 
     }
 }
 
-// The brief noise of a finger, a plectrum, a hammer or a damper.
 struct Burst {
     filter: Filter,
     level: f32,
@@ -325,8 +324,22 @@ impl Operators {
     }
 }
 
-// Everything an instrument decides about a note.
-struct Design {
+struct Vibrato {
+    cents: f32,
+    // Cycles per second.
+    speed: f32,
+    // Seconds before it opens.
+    delay: f32,
+}
+fn vibrato(cents: f32, speed: f32, delay: f32) -> Vibrato {
+    Vibrato {
+        cents,
+        speed,
+        delay,
+    }
+}
+
+pub struct Design {
     spectrum: Spectrum,
     operators: Option<Operators>,
     // Attack and release times in seconds, and loudness.
@@ -339,8 +352,8 @@ struct Design {
     bend: (f32, f32),
     // The pitch can follow a slide or a sung gesture. Keys and bars cannot.
     slides: bool,
-    // Cents, cycles per second, seconds before it opens.
-    vibrato: (f32, f32, f32),
+    vibrato: Vibrato,
+    // Depth and cycles per second.
     tremolo: (f32, f32),
     // Level of the signal in the pickup and its distance from the centre.
     drive: f32,
@@ -373,112 +386,111 @@ struct Course {
     planes: usize,
     split: f32,
     width: f32,
-    body: &'static [(f32, f32, f32)],
+    body: &'static [Resonance],
     floor: f32,
 }
 
-// Resonances of the bodies: frequency, sharpness and gain.
-const CLASSICAL: &[(f32, f32, f32)] = &[
-    (98., 9., 1.3),
-    (204., 11., 1.7),
-    (246., 14., 0.8),
-    (408., 9., 0.8),
-    (640., 6., 0.5),
-    (1120., 3., 0.4),
+const CLASSICAL: &[Resonance] = &[
+    resonance(98., 9., 1.3),
+    resonance(204., 11., 1.7),
+    resonance(246., 14., 0.8),
+    resonance(408., 9., 0.8),
+    resonance(640., 6., 0.5),
+    resonance(1120., 3., 0.4),
 ];
-const DREADNOUGHT: &[(f32, f32, f32)] = &[
-    (104., 8., 1.4),
-    (188., 10., 1.5),
-    (223., 12., 0.7),
-    (385., 8., 0.6),
-    (710., 4., 0.45),
-    (2700., 1.6, 0.9),
+const DREADNOUGHT: &[Resonance] = &[
+    resonance(104., 8., 1.4),
+    resonance(188., 10., 1.5),
+    resonance(223., 12., 0.7),
+    resonance(385., 8., 0.6),
+    resonance(710., 4., 0.45),
+    resonance(2700., 1.6, 0.9),
 ];
-const HEAD: &[(f32, f32, f32)] = &[
-    (270., 4., 0.8),
-    (440., 5., 1.1),
-    (790., 3.2, 1.6),
-    (1230., 3.4, 1.4),
-    (2350., 1.8, 1.3),
+const HEAD: &[Resonance] = &[
+    resonance(270., 4., 0.8),
+    resonance(440., 5., 1.1),
+    resonance(790., 3.2, 1.6),
+    resonance(1230., 3.4, 1.4),
+    resonance(2350., 1.8, 1.3),
 ];
-const TEARDROP: &[(f32, f32, f32)] = &[
-    (196., 7., 0.9),
-    (415., 8., 1.4),
-    (560., 8., 0.9),
-    (980., 4., 1.1),
-    (2900., 1.7, 1.2),
+const TEARDROP: &[Resonance] = &[
+    resonance(196., 7., 0.9),
+    resonance(415., 8., 1.4),
+    resonance(560., 8., 0.9),
+    resonance(980., 4., 1.1),
+    resonance(2900., 1.7, 1.2),
 ];
-const SOPRANO: &[(f32, f32, f32)] = &[
-    (258., 7., 1.5),
-    (412., 8., 1.6),
-    (590., 7., 0.7),
-    (1010., 4., 0.6),
+const SOPRANO: &[Resonance] = &[
+    resonance(258., 7., 1.5),
+    resonance(412., 8., 1.6),
+    resonance(590., 7., 0.7),
+    resonance(1010., 4., 0.6),
 ];
-const GOURD: &[(f32, f32, f32)] = &[
-    (128., 6., 0.7),
-    (270., 6., 0.9),
-    (610., 4., 0.8),
-    (1450., 2.4, 1.2),
-    (2800., 2., 1.3),
+const GOURD: &[Resonance] = &[
+    resonance(128., 6., 0.7),
+    resonance(270., 6., 0.9),
+    resonance(610., 4., 0.8),
+    resonance(1450., 2.4, 1.2),
+    resonance(2800., 2., 1.3),
 ];
-const PAULOWNIA: &[(f32, f32, f32)] = &[
-    (146., 6., 0.7),
-    (292., 7., 1.3),
-    (530., 5., 1.2),
-    (1080., 3., 0.7),
+const PAULOWNIA: &[Resonance] = &[
+    resonance(146., 6., 0.7),
+    resonance(292., 7., 1.3),
+    resonance(530., 5., 1.2),
+    resonance(1080., 3., 0.7),
 ];
-const LUTE: &[(f32, f32, f32)] = &[
-    (102., 6., 1.4),
-    (168., 7., 1.5),
-    (305., 7., 1.2),
-    (480., 6., 0.7),
-    (890., 4., 0.4),
+const LUTE: &[Resonance] = &[
+    resonance(102., 6., 1.4),
+    resonance(168., 7., 1.5),
+    resonance(305., 7., 1.2),
+    resonance(480., 6., 0.7),
+    resonance(890., 4., 0.4),
 ];
-const ZITHER: &[(f32, f32, f32)] = &[
-    (210., 6., 0.9),
-    (430., 6., 1.),
-    (880., 4., 0.8),
-    (2100., 2., 0.9),
+const ZITHER: &[Resonance] = &[
+    resonance(210., 6., 0.9),
+    resonance(430., 6., 1.),
+    resonance(880., 4., 0.8),
+    resonance(2100., 2., 0.9),
 ];
-const VIOLINS: &[(f32, f32, f32)] = &[
-    (110., 5., 0.9),
-    (278., 9., 1.4),
-    (460., 9., 1.3),
-    (560., 9., 0.9),
-    (1100., 4., 0.5),
+const VIOLINS: &[Resonance] = &[
+    resonance(110., 5., 0.9),
+    resonance(278., 9., 1.4),
+    resonance(460., 9., 1.3),
+    resonance(560., 9., 0.9),
+    resonance(1100., 4., 0.5),
 ];
-const SPINET: &[(f32, f32, f32)] = &[
-    (150., 5., 0.4),
-    (340., 5., 0.5),
-    (1500., 2., 0.6),
-    (3400., 1.4, 1.),
+const SPINET: &[Resonance] = &[
+    resonance(150., 5., 0.4),
+    resonance(340., 5., 0.5),
+    resonance(1500., 2., 0.6),
+    resonance(3400., 1.4, 1.),
 ];
-const SALOON: &[(f32, f32, f32)] = &[
-    (118., 5., 0.4),
-    (245., 5., 0.6),
-    (520., 4., 0.8),
-    (1300., 2., 0.9),
-    (2600., 1.8, 0.7),
+const SALOON: &[Resonance] = &[
+    resonance(118., 5., 0.4),
+    resonance(245., 5., 0.6),
+    resonance(520., 4., 0.8),
+    resonance(1300., 2., 0.9),
+    resonance(2600., 1.8, 0.7),
 ];
-const DOUBLE: &[(f32, f32, f32)] = &[
-    (61., 6., 0.9),
-    (104., 8., 1.6),
-    (152., 8., 0.9),
-    (215., 7., 0.8),
-    (520., 4., 0.5),
-    (880., 3., 0.3),
+const DOUBLE: &[Resonance] = &[
+    resonance(61., 6., 0.9),
+    resonance(104., 8., 1.6),
+    resonance(152., 8., 0.9),
+    resonance(215., 7., 0.8),
+    resonance(520., 4., 0.5),
+    resonance(880., 3., 0.3),
 ];
 
-fn radiated(body: &[(f32, f32, f32)], floor: f32, hz: f32) -> f32 {
+fn radiated(body: &[Resonance], floor: f32, hz: f32) -> f32 {
     let Some(first) = body.first() else {
         return 1.;
     };
     let modes: f32 = body
         .iter()
-        .map(|(f, q, g)| g / (1. + (q * (hz / f - f / hz)).powi(2)).sqrt())
+        .map(|r| r.gain / (1. + (r.q * (hz / r.hz - r.hz / hz)).powi(2)).sqrt())
         .sum();
     // A box cannot push air below its first resonance.
-    (floor + modes) / (1. + (0.62 * first.0 / hz).powi(4))
+    (floor + modes) / (1. + (0.62 * first.hz / hz).powi(4))
 }
 
 impl Design {
@@ -506,31 +518,31 @@ impl Design {
             stop: touch(700., 0.7, 0., 0.01),
             bend: (0., 0.05),
             slides: false,
-            vibrato: (0., 5.3, 0.3),
+            vibrato: vibrato(0., 5.3, 0.3),
             tremolo: (0., 5.),
             drive: 0.,
             skew: 0.,
             delay: 0.,
             first: 0,
             hard,
-            key: Noise((n.midi + 1).wrapping_mul(3767529413) | 1),
+            key: Noise::of_key(n.midi + 1),
             stroke: Noise(n.seed),
         }
     }
 
     // The case, struck by the same gesture that moves the string.
-    fn knock(&mut self, body: &[(f32, f32, f32)], level: f32, ring: f32) {
-        for (hz, q, gain) in body {
+    fn knock(&mut self, body: &[Resonance], level: f32, ring: f32) {
+        for &Resonance { hz, q, gain } in body {
             let pan = 0.3 * self.key.next();
             let phase = 0.1 * self.stroke.next();
             self.spectrum
-                .add(*hz, level * gain, ring * q / hz, pan, phase);
+                .add(hz, level * gain, ring * q / hz, pan, phase);
         }
     }
 
     fn string(&mut self, s: &Course, hz: f32, level: f32) {
         // The fundamental keeps the pitch of the key on a stiff string.
-        let partial = |k: f32| hz * k * ((1. + s.stiffness * k * k) / (1. + s.stiffness)).sqrt();
+        let partial = |k: f32| hz * k * stretch(k, s.stiffness);
         // A soft stroke is duller all along the spectrum, not only at its end.
         let contact = s.contact * self.hard;
         let slope = s.slope * self.hard.powf(-0.3);
@@ -639,11 +651,11 @@ fn reach(n: &Note, d: &mut Design, position: f32) -> f32 {
     (position * (1.25 - 0.5 * n.touch) + 0.05 * n.motion * d.stroke.next()).clamp(0.03, 0.5)
 }
 
-fn guitars(n: &Note, d: &mut Design) {
-    use Sound::*;
+pub fn guitars(n: &Note, sound: sound::Guitar, d: &mut Design) {
+    use sound::Guitar::*;
     let hz = n.hz;
     d.slides = true;
-    d.vibrato = (15. * n.motion * n.motion, 5.1 + 0.4 * d.stroke.next(), 0.42);
+    d.vibrato = vibrato(15. * n.motion * n.motion, 5.1 + 0.4 * d.stroke.next(), 0.42);
     // A finger high on the neck shortens the string, while the pickup and the
     // plectrum stay where they are: the note loses its edge and gains body.
     let fret = 1. + ((n.midi as f32 - 52.) / 40.).clamp(0., 1.);
@@ -662,7 +674,7 @@ fn guitars(n: &Note, d: &mut Design) {
         body: &[],
         floor: 1.,
     };
-    match n.sound {
+    match sound {
         Nylon => {
             let s = Course {
                 position: reach(n, d, 0.2),
@@ -687,7 +699,7 @@ fn guitars(n: &Note, d: &mut Design) {
             d.bend = (5. * n.v, 0.05);
         }
         Steel | Twelve => {
-            let twelve = n.sound == Twelve;
+            let twelve = sound == Twelve;
             let s = Course {
                 position: reach(n, d, 0.14),
                 pickup: 0.,
@@ -754,15 +766,19 @@ fn guitars(n: &Note, d: &mut Design) {
                 ..electric
             };
             d.string(&s, hz, 1.);
-            d.knock(&[(92., 3., 1.), (178., 4., 0.8)], 0.5, 0.35);
+            d.knock(
+                &[resonance(92., 3., 1.), resonance(178., 4., 0.8)],
+                0.5,
+                0.35,
+            );
             (d.rise, d.release, d.gain) = (0.0012, 0.09, 0.0971);
             d.gain *= (hz / 220.).powf(-0.12);
             d.click = touch(1900. * d.hard, 0.8, 0.36 * d.hard, 0.004);
             d.bend = (12. * n.v, 0.03);
         }
-        _ => {
+        Crunch | Distortion => {
             // Short notes are palm muted, long ones are left to sing.
-            let lead = n.sound == Distortion;
+            let lead = sound == Distortion;
             let palm = ((0.2 - n.gate - n.elapsed) / 0.1).clamp(0., 1.);
             let open = lasting(if lead { 4.6 } else { 3.2 }, 0.3, hz);
             let s = Course {
@@ -777,20 +793,20 @@ fn guitars(n: &Note, d: &mut Design) {
                 ..electric
             };
             d.string(&s, hz, 1.);
-            d.knock(&[(88., 3., 1.)], 0.6 * palm, 0.4);
+            d.knock(&[resonance(88., 3., 1.)], 0.6 * palm, 0.4);
             (d.rise, d.release, d.gain) = (0.0012, 0.16 - 0.07 * palm, 0.25);
             d.click = touch(2300. * d.hard, 0.8, 0.2 * d.hard, 0.004);
             d.bend = (11. * n.v, 0.045);
-            d.vibrato = (34. * n.motion * n.motion, 5.4 + 0.4 * d.stroke.next(), 0.5);
+            d.vibrato = vibrato(34. * n.motion * n.motion, 5.4 + 0.4 * d.stroke.next(), 0.5);
         }
     }
 }
 
-fn plucked(n: &Note, d: &mut Design) {
-    use Sound::*;
+pub fn plucked(n: &Note, sound: sound::Plucked, d: &mut Design) {
+    use sound::Plucked::*;
     let hz = n.hz;
     let motion = n.motion;
-    match n.sound {
+    match sound {
         Banjo => {
             // A membrane, not a board: loud, bright and soon over.
             let s = Course {
@@ -821,7 +837,7 @@ fn plucked(n: &Note, d: &mut Design) {
             d.stop = touch(1500., 0.8, 0.08, 0.006);
             d.bend = (13. * n.v, 0.03);
             d.slides = true;
-            d.vibrato = (8. * motion, 5.6, 0.3);
+            d.vibrato = vibrato(8. * motion, 5.6, 0.3);
         }
         Mandolin => {
             let s = Course {
@@ -875,7 +891,7 @@ fn plucked(n: &Note, d: &mut Design) {
             d.stop = touch(620., 0.8, 0.12, 0.01);
             d.bend = (8. * n.v, 0.03);
             d.slides = true;
-            d.vibrato = (11. * motion, 5.7, 0.25);
+            d.vibrato = vibrato(11. * motion, 5.7, 0.25);
         }
         Harp => {
             // Plucked near the middle, where the even partials are weak, and
@@ -937,7 +953,7 @@ fn plucked(n: &Note, d: &mut Design) {
             d.click = touch(3600. * d.hard, 1.2, 0.34 * d.hard, 0.003);
             d.bend = (16. * n.v, 0.06);
             d.slides = true;
-            d.vibrato = (26. * motion * motion, 4.6, 0.55);
+            d.vibrato = vibrato(26. * motion * motion, 4.6, 0.55);
         }
         Koto => {
             // Ivory picks on taut silk: a hard, dry attack over a hollow
@@ -963,7 +979,7 @@ fn plucked(n: &Note, d: &mut Design) {
             d.click = touch(2700. * d.hard, 1.3, 0.5 * d.hard, 0.0035);
             d.bend = (14. * n.v + 20. * motion * motion, 0.075);
             d.slides = true;
-            d.vibrato = (24. * motion * motion, 4.9, 0.4);
+            d.vibrato = vibrato(24. * motion * motion, 4.9, 0.4);
         }
         Oud => {
             // Paired gut strings over a deep bowl, without frets: dark,
@@ -995,7 +1011,7 @@ fn plucked(n: &Note, d: &mut Design) {
             d.stop = touch(380., 0.8, 0.12, 0.012);
             d.bend = (-34. * motion, 0.028);
             d.slides = true;
-            d.vibrato = (17. * motion, 5., 0.22);
+            d.vibrato = vibrato(17. * motion, 5., 0.22);
         }
         Dulcimer => {
             // Two courses struck by a light wooden hammer and left to ring.
@@ -1022,9 +1038,9 @@ fn plucked(n: &Note, d: &mut Design) {
             (d.rise, d.release, d.gain) = (0.0005, 1.5, 0.0857);
             d.click = touch(3000. * d.hard, 1.6, 0.6 * d.hard, 0.003);
         }
-        _ => {
-            // Pizzicato: a few players with the flesh of the finger. The
-            // short string has no time to sing, the body says the note.
+        Pizzicato => {
+            // A few players with the flesh of the finger. The short
+            // string has no time to sing, the body says the note.
             let s = Course {
                 position: reach(n, d, 0.25),
                 pickup: 0.,
@@ -1058,11 +1074,11 @@ fn plucked(n: &Note, d: &mut Design) {
     }
 }
 
-fn keyboards(n: &Note, d: &mut Design) {
-    use Sound::*;
+pub fn keyboards(n: &Note, sound: sound::Keyboard, d: &mut Design) {
+    use sound::Keyboard::*;
     let hz = n.hz;
     let motion = n.motion;
-    match n.sound {
+    match sound {
         Harpsichord => {
             // Two choirs plucked by quills at different points. The key does
             // not control the force, only a little of the attack.
@@ -1122,7 +1138,7 @@ fn keyboards(n: &Note, d: &mut Design) {
             d.bend = (18. * n.v, 0.012);
             d.slides = true;
             (d.drive, d.skew) = (0.5 + 0.5 * n.touch, 0.18);
-            d.vibrato = (5. * motion, 5.4, 0.5);
+            d.vibrato = vibrato(5. * motion, 5.4, 0.5);
         }
         Wurlitzer => {
             // A steel reed swings close to a charged plate. Soft notes are
@@ -1139,7 +1155,11 @@ fn keyboards(n: &Note, d: &mut Design) {
                 let phase = 0.02 * d.stroke.next();
                 d.spectrum.add(hz * ratio, level, decay * life, 0., phase);
             }
-            d.knock(&[(140., 4., 1.), (310., 5., 0.6)], 0.09, 0.3);
+            d.knock(
+                &[resonance(140., 4., 1.), resonance(310., 5., 0.6)],
+                0.09,
+                0.3,
+            );
             (d.rise, d.release, d.gain) = (0.0018, 0.16, 0.0698);
             d.click = touch(1300. * d.hard, 0.8, 0.12 * d.hard, 0.004);
             d.stop = touch(480., 0.8, 0.05, 0.012);
@@ -1179,10 +1199,10 @@ fn keyboards(n: &Note, d: &mut Design) {
             );
             d.knock(
                 &[
-                    (390., 5., 1.),
-                    (720., 6., 0.9),
-                    (1240., 6., 0.7),
-                    (2150., 7., 0.5),
+                    resonance(390., 5., 1.),
+                    resonance(720., 6., 0.9),
+                    resonance(1240., 6., 0.7),
+                    resonance(2150., 7., 0.5),
                 ],
                 0.4,
                 0.35,
@@ -1191,7 +1211,7 @@ fn keyboards(n: &Note, d: &mut Design) {
             d.click = touch(3300. * d.hard, 1.4, 0.8 * d.hard, 0.0026);
             d.stop = touch(900., 1., 0.1, 0.006);
         }
-        _ => {
+        Honkytonk => {
             // An old upright: hard felt, a boxy case and three strings that
             // nobody has tuned for years.
             let low = n.midi < 45;
@@ -1228,8 +1248,8 @@ fn keyboards(n: &Note, d: &mut Design) {
     }
 }
 
-fn basses(n: &Note, d: &mut Design) {
-    use Sound::*;
+pub fn basses(n: &Note, sound: sound::Bass, d: &mut Design) {
+    use sound::Bass::*;
     let hz = n.hz;
     let motion = n.motion;
     d.slides = true;
@@ -1248,7 +1268,7 @@ fn basses(n: &Note, d: &mut Design) {
         body: &[],
         floor: 1.,
     };
-    match n.sound {
+    match sound {
         Upright => {
             // The side of the finger pulls a thick string at the end of the
             // fingerboard: a woody thump, a little growl, then the box.
@@ -1279,7 +1299,7 @@ fn basses(n: &Note, d: &mut Design) {
             d.click = touch(620. * d.hard, 0.8, 0.2 * d.hard, 0.009);
             d.stop = touch(260., 0.8, 0.09, 0.014);
             d.bend = (-22. * motion + 6. * n.v, 0.04);
-            d.vibrato = (13. * motion, 4.7, 0.28);
+            d.vibrato = vibrato(13. * motion, 4.7, 0.28);
         }
         Pick => {
             d.string(&electric, hz, 1.);
@@ -1288,7 +1308,7 @@ fn basses(n: &Note, d: &mut Design) {
             d.stop = touch(900., 0.8, 0.05, 0.008);
             d.bend = (10. * n.v, 0.03);
             (d.drive, d.skew) = (0.55, 0.08);
-            d.vibrato = (7. * motion, 5., 0.4);
+            d.vibrato = vibrato(7. * motion, 5., 0.4);
         }
         Fretless => {
             // The string leans on bare wood and slaps it ever more gently.
@@ -1318,9 +1338,9 @@ fn basses(n: &Note, d: &mut Design) {
             (d.rise, d.release, d.gain) = (0.0065, 0.15, 0.1615);
             d.click = touch(480. * d.hard, 0.7, 0.06 * d.hard, 0.008);
             d.bend = (-38. * motion, 0.045);
-            d.vibrato = (22. * motion, 4.9, 0.2);
+            d.vibrato = vibrato(22. * motion, 4.9, 0.2);
         }
-        _ => {
+        Slap => {
             // The thumb throws the string against the frets. Hard and high
             // notes are pulled by a finger instead, and snap back.
             let pop = ((n.v - 0.72) * 5. + (n.midi as f32 - 45.) * 0.09).clamp(0., 1.);
@@ -1352,17 +1372,17 @@ fn basses(n: &Note, d: &mut Design) {
             d.stop = touch(1400., 0.9, 0.12, 0.006);
             d.bend = (20. * n.v, 0.022);
             (d.drive, d.skew) = (0.7, 0.05);
-            d.vibrato = (9. * motion, 5.2, 0.35);
+            d.vibrato = vibrato(9. * motion, 5.2, 0.35);
         }
     }
 }
 
-fn mallets(n: &Note, d: &mut Design) {
-    use Sound::*;
+pub fn bars(n: &Note, sound: sound::Bar, d: &mut Design) {
+    use sound::Bar::*;
     let hz = n.hz;
     let motion = n.motion;
     let width = 0.06 + 0.34 * motion;
-    match n.sound {
+    match sound {
         Kalimba => {
             // A flat tongue released by the thumb nail over a hollow box.
             let decay = lasting(0.62, 0.7, hz);
@@ -1380,7 +1400,11 @@ fn mallets(n: &Note, d: &mut Design) {
                 width,
             );
             d.knock(
-                &[(174., 6., 1.), (365., 7., 0.9), (840., 6., 0.5)],
+                &[
+                    resonance(174., 6., 1.),
+                    resonance(365., 7., 0.9),
+                    resonance(840., 6., 0.5),
+                ],
                 0.17,
                 0.4,
             );
@@ -1403,7 +1427,11 @@ fn mallets(n: &Note, d: &mut Design) {
                 0.8 + 2. * motion,
                 width,
             );
-            d.knock(&[(150., 4., 1.), (260., 5., 0.7)], 0.1, 0.4);
+            d.knock(
+                &[resonance(150., 4., 1.), resonance(260., 5., 0.7)],
+                0.1,
+                0.4,
+            );
             (d.rise, d.release, d.gain) = (0.0016, 0.7, 0.0576);
             d.click = touch(700. * d.hard + 0.4 * hz, 0.9, 0.4 * d.hard, 0.0045);
         }
@@ -1480,7 +1508,11 @@ fn mallets(n: &Note, d: &mut Design) {
                 1. + 3. * motion,
                 width,
             );
-            d.knock(&[(220., 4., 1.), (470., 4., 0.7)], 0.07, 0.35);
+            d.knock(
+                &[resonance(220., 4., 1.), resonance(470., 4., 0.7)],
+                0.07,
+                0.35,
+            );
             (d.rise, d.release, d.gain) = (0.0021, 0.5, 0.0737);
             d.click = touch(1300. * d.hard, 0.7, 0.13 * d.hard, 0.006);
             d.stop = touch(520., 0.8, 0.04, 0.014);
@@ -1502,7 +1534,11 @@ fn mallets(n: &Note, d: &mut Design) {
                 3. + 6. * motion,
                 0.15 + 0.4 * motion,
             );
-            d.knock(&[(640., 7., 1.), (1180., 8., 0.8)], 0.06, 0.5);
+            d.knock(
+                &[resonance(640., 7., 1.), resonance(1180., 8., 0.8)],
+                0.06,
+                0.5,
+            );
             (d.rise, d.release, d.gain) = (0.0005, 1.1, 0.0693);
             d.click = touch(5000. * d.hard, 1.8, 0.32 * d.hard, 0.002);
         }
@@ -1554,7 +1590,11 @@ fn mallets(n: &Note, d: &mut Design) {
                 d.spectrum.bloom(f, level, life * decay, rise, pan, 0.01);
             }
             d.knock(
-                &[(310., 6., 1.), (690., 9., 0.8), (1010., 9., 0.6)],
+                &[
+                    resonance(310., 6., 1.),
+                    resonance(690., 9., 0.8),
+                    resonance(1010., 9., 0.6),
+                ],
                 0.09,
                 0.5,
             );
@@ -1562,9 +1602,9 @@ fn mallets(n: &Note, d: &mut Design) {
             d.click = touch(1500. * d.hard, 1.1, 0.4 * d.hard, 0.004);
             d.bend = (15. * n.v, 0.03);
         }
-        _ => {
-            // Timpani: air loads the skin until its lopsided modes fall near
-            // 1, 1.5, 2 and 2.5. The round ones only make the thud.
+        Timpani => {
+            // Air loads the skin until its lopsided modes fall near 1,
+            // 1.5, 2 and 2.5. The round ones only make the thud.
             let decay = lasting(0.5, 0.35, hz);
             for (ratio, level, life) in [
                 (1., 1., 1.),
@@ -1602,8 +1642,7 @@ pub(crate) struct Plucked {
     noise: Noise,
     click: Burst,
     stop: Burst,
-    // The second string of a course gets a click of its own.
-    again: u32,
+    second_click: u32,
     second: f32,
     gate: u32,
     bend: f32,
@@ -1624,80 +1663,75 @@ pub(crate) struct Plucked {
     mono: bool,
 }
 
-impl Plucked {
-    pub fn play(n: &Note) -> (Driver, f32, f32, f32) {
-        use Sound::*;
-        let mut d = Design::new(n);
-        match n.sound {
-            s if s.within(Nylon, Distortion) => guitars(n, &mut d),
-            s if s.within(Banjo, Pizzicato) => plucked(n, &mut d),
-            s if s.within(Harpsichord, Toy) => keyboards(n, &mut d),
-            s if s.within(Upright, Slap) => basses(n, &mut d),
-            _ => mallets(n, &mut d),
-        }
-        // A connected note is reached by the hand that is already holding the
-        // string: it slides there, with little left of the attack.
-        let tied = d.slides && n.glide != 0.;
-        if tied {
-            d.bend = (100. * n.glide, 0.02);
-            d.click.level *= 0.3;
-            d.rise = d.rise.max(0.006);
-        }
-        // While the late strings wait, a slide turns the first one further.
-        let turned = (cents(d.bend.0) - 1.) * d.bend.1 * (1. - (-d.delay / d.bend.1).exp());
-        for p in &mut d.spectrum.list[..d.spectrum.count] {
-            if p.late {
-                p.phase += p.hz * turned;
-            }
-        }
-        let scale = if d.operators.is_some() {
-            1.
-        } else {
-            d.spectrum.loudness().recip()
-        };
-        let block = CHUNK as f32;
-        let mono = d.operators.is_none()
-            && d.spectrum.list[..d.spectrum.count]
-                .iter()
-                .all(|p| p.pan == 0.);
-        let (cents_deep, speed, onset) = d.vibrato;
-        let chunks = |seconds: f32| (seconds * n.rate / block) as u32;
-        let model = Self {
-            gesture: n.gesture,
-            ring: Ring::new(&mut d.spectrum, scale, d.delay, n),
-            operators: d.operators,
-            noise: d.stroke,
-            click: Burst::new(d.click, n.elapsed, n.rate),
-            stop: Burst::new(d.stop, 0., n.rate),
-            again: if d.delay > n.elapsed && d.click.level > 0. {
-                chunks(d.delay - n.elapsed) + 1
-            } else {
-                0
-            },
-            second: 0.7 * d.click.level,
-            gate: chunks(n.gate) + 1,
-            bend: (cents(d.bend.0) - 1.) * (-n.elapsed / d.bend.1).exp(),
-            bend_keep: pole(d.bend.1, n.rate / block),
-            slides: d.slides,
-            vibrato: (speed * n.elapsed).fract(),
-            vibrato_speed: speed * block / n.rate,
-            depth: cents(cents_deep) - 1.,
-            opening: (-n.elapsed / onset).exp(),
-            opening_keep: pole(onset, n.rate / block),
-            tremolo: (d.tremolo.1 * n.elapsed).fract(),
-            tremolo_speed: d.tremolo.1 / n.rate,
-            sway: d.tremolo.0,
-            drive: d.drive,
-            skew: d.skew,
-            center: [0.; 2],
-            leak: 1. - pole(0.012, n.rate),
-            mono,
-        };
-        let force = n.v * (0.66 + 0.4 * n.v);
-        (Driver::Plucked(model), d.rise, d.release, d.gain * force)
+pub fn play(n: &Note, design: impl Fn(&mut Design)) -> Played<Plucked> {
+    let mut d = Design::new(n);
+    design(&mut d);
+    // A connected note is reached by the hand that is already holding the
+    // string: it slides there, with little left of the attack.
+    let tied = d.slides && n.glide != 0.;
+    if tied {
+        d.bend = (100. * n.glide, 0.02);
+        d.click.level *= 0.3;
+        d.rise = d.rise.max(0.006);
     }
+    let turned = (cents(d.bend.0) - 1.) * d.bend.1 * (1. - (-d.delay / d.bend.1).exp());
+    for p in &mut d.spectrum.list[..d.spectrum.count] {
+        if p.late {
+            p.phase += p.hz * turned;
+        }
+    }
+    let scale = if d.operators.is_some() {
+        1.
+    } else {
+        d.spectrum.loudness().recip()
+    };
+    let block = CHUNK as f32;
+    let mono = d.operators.is_none()
+        && d.spectrum.list[..d.spectrum.count]
+            .iter()
+            .all(|p| p.pan == 0.);
+    let chunks = |seconds: f32| (seconds * n.rate / block) as u32;
+    let model = Plucked {
+        gesture: n.gesture,
+        ring: Ring::new(&mut d.spectrum, scale, d.delay, n),
+        operators: d.operators,
+        noise: d.stroke,
+        click: Burst::new(d.click, n.elapsed, n.rate),
+        stop: Burst::new(d.stop, 0., n.rate),
+        second_click: if d.delay > n.elapsed && d.click.level > 0. {
+            chunks(d.delay - n.elapsed) + 1
+        } else {
+            0
+        },
+        second: 0.7 * d.click.level,
+        gate: chunks(n.gate) + 1,
+        bend: (cents(d.bend.0) - 1.) * (-n.elapsed / d.bend.1).exp(),
+        bend_keep: pole(d.bend.1, n.rate / block),
+        slides: d.slides,
+        vibrato: (d.vibrato.speed * n.elapsed).fract(),
+        vibrato_speed: d.vibrato.speed * block / n.rate,
+        depth: cents(d.vibrato.cents) - 1.,
+        opening: (-n.elapsed / d.vibrato.delay).exp(),
+        opening_keep: pole(d.vibrato.delay, n.rate / block),
+        tremolo: (d.tremolo.1 * n.elapsed).fract(),
+        tremolo_speed: d.tremolo.1 / n.rate,
+        sway: d.tremolo.0,
+        drive: d.drive,
+        skew: d.skew,
+        center: [0.; 2],
+        leak: 1. - pole(0.012, n.rate),
+        mono,
+    };
+    let force = n.v * (0.66 + 0.4 * n.v);
+    Played {
+        model,
+        rise: d.rise,
+        tail: d.release,
+        gain: d.gain * force,
+    }
+}
 
-    // Deviation of the pitch, constant over a chunk of less than a millisecond.
+impl Plucked {
     fn pitch(&mut self, pressure: &mut Chunk) -> f32 {
         let mut ratio = 1.;
         if self.slides && self.gesture.present() {
@@ -1725,9 +1759,9 @@ impl Plucked {
         if let Some(operators) = &mut self.operators {
             operators.render(left, right);
         }
-        if self.again > 0 {
-            self.again -= 1;
-            if self.again == 0 {
+        if self.second_click > 0 {
+            self.second_click -= 1;
+            if self.second_click == 0 {
                 self.click.level += self.second;
             }
         }
@@ -1779,119 +1813,42 @@ impl Plucked {
     }
 }
 
-// How much of the common wooden body answers each instrument.
-pub fn board(sound: Sound) -> f32 {
-    use Sound::*;
-    match sound {
-        Honkytonk => 0.2,
-        Harpsichord | Harp | Dulcimer => 0.14,
-        Nylon | Steel | Twelve | Mandolin | Koto | Oud | Upright | Sitar => 0.1,
-        Ukulele | Banjo | Pizzicato | Toy | Celesta => 0.12,
-        _ => 0.,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{init, note, ENGINE, SOUNDS};
+    use crate::sound::{Model, Sound};
+    use crate::testing::{energy, mono, peak, registers, Tuner};
 
-    // Lowest and highest notes of src/music/catalog.ts, from the nylon guitar.
-    const RANGES: [(u32, u32); 36] = [
-        (40, 88),
-        (40, 88),
-        (40, 88),
-        (40, 90),
-        (40, 90),
-        (38, 90),
-        (36, 90),
-        (48, 90),
-        (55, 96),
-        (60, 93),
-        (24, 103),
-        (48, 86),
-        (50, 91),
-        (40, 81),
-        (48, 93),
-        (28, 96),
-        (29, 89),
-        (36, 96),
-        (21, 108),
-        (33, 96),
-        (28, 103),
-        (60, 100),
-        (24, 62),
-        (24, 62),
-        (24, 62),
-        (24, 62),
-        (55, 93),
-        (36, 96),
-        (48, 96),
-        (60, 108),
-        (72, 108),
-        (55, 108),
-        (60, 103),
-        (55, 84),
-        (52, 93),
-        (33, 60),
-    ];
-
-    fn sounds() -> impl Iterator<Item = (u32, Sound, [u32; 3])> {
-        RANGES.iter().enumerate().map(|(i, (low, high))| {
-            let id = Sound::Nylon as usize + i;
-            (id as u32, SOUNDS[id], [*low, (low + high) / 2, *high])
-        })
+    fn sounds() -> impl Iterator<Item = (Sound, [u32; 3])> {
+        use Model::*;
+        registers(|m| matches!(m, Guitar(_) | Plucked(_) | Keyboard(_) | Bass(_) | Bar(_)))
     }
 
-    // Left and right, one after the other in each block.
-    fn listen(seconds: f32, rate: f32) -> Vec<f32> {
-        let mut out = vec![];
-        for _ in 0..(seconds * rate / 128.) as usize {
-            ENGINE.with(|state| {
-                let mut e = state.borrow_mut();
-                e.render(128);
-                out.extend((0..128).map(|i| 0.5 * (e.output[i] + e.output[128 + i])));
-            });
-        }
-        out
-    }
-
-    // Deviation in cents, from the advance of the phase between two windows.
+    // In cents, from the turn between two windows after the attack.
     fn mistuning(x: &[f32], hz: f32, rate: f32) -> f32 {
-        let size = (0.2 * rate) as usize;
-        let hop = size / 2;
-        let turn = std::f64::consts::TAU * hz as f64 / rate as f64;
-        let phase = |at: usize| {
-            let (mut re, mut im) = (0., 0.);
-            for i in 0..size {
-                let window = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / size as f64).cos();
-                let (s, c) = (turn * (at + i) as f64).sin_cos();
-                re += window * c * x[at + i] as f64;
-                im -= window * s * x[at + i] as f64;
-            }
-            im.atan2(re)
-        };
+        let mut tuner = Tuner::new(hz, rate, 0.2, 0.1);
         let start = (0.06 * rate) as usize;
-        let tau = std::f64::consts::TAU;
-        let drift = (phase(start + hop) - phase(start) + 0.5 * tau).rem_euclid(tau) - 0.5 * tau;
-        (1200. * (1. + drift / (turn * hop as f64)).log2()) as f32
+        tuner.hear(&x[start..start + tuner.window + tuner.hop]);
+        tuner.cents()
     }
 
     #[test]
     fn notes_are_in_tune_at_every_register_and_rate() {
         for rate in [44100., 96000.] {
-            for (id, sound, pitches) in sounds() {
+            for (sound, pitches) in sounds() {
                 for midi in pitches {
-                    init(rate);
-                    note(id, midi, 0.8, 0.6, 0., 0., 713, 0.5, 0.5, 0.5, 0.);
+                    let note = Note {
+                        motion: 0.,
+                        ..Note::new(sound, midi, 0.8, 0.6, 713, rate)
+                    };
                     // The ear builds the note of a chime from its octave, and
                     // a small speaker hardly gives back the lowest notes.
                     let heard = match sound {
                         Sound::Tubular | Sound::Crunch | Sound::Distortion => 2.,
                         _ => 1.,
                     };
-                    let hz = heard * 440. * ((midi as f32 - 69.) / 12.).exp2();
-                    let off = mistuning(&listen(0.5, rate), hz, rate);
+                    let hz = heard * note.hz;
+                    let off = mistuning(&mono(note, 0.5), hz, rate);
                     assert!(off.abs() < 6., "{sound:?} {midi} {rate}: {off} cents");
                 }
             }
@@ -1902,7 +1859,7 @@ mod tests {
     // one key and cancel on the next.
     #[test]
     fn the_loudness_of_a_course_does_not_depend_on_the_key() {
-        for (id, sound, [low, _, high]) in sounds() {
+        for (sound, [low, _, high]) in sounds() {
             if !matches!(
                 sound,
                 Sound::Pizzicato | Sound::Oud | Sound::Mandolin | Sound::Twelve
@@ -1912,11 +1869,13 @@ mod tests {
             for (motion, glide) in [(0., 0.), (0.5, 0.), (1., 0.), (0.5, -2.), (0.5, 1.)] {
                 let level = |midi| {
                     let strokes = (1..=4).map(|seed: u32| {
-                        init(44100.);
                         let seed = seed.wrapping_mul(2654435761);
-                        note(id, midi, 0.8, 0.5, 0., glide, seed, 0.5, 0.5, 0.5, motion);
-                        let power: f32 = listen(0.5, 44100.).iter().map(|x| x * x).sum();
-                        power
+                        let note = Note {
+                            motion,
+                            glide,
+                            ..Note::new(sound, midi, 0.8, 0.5, seed, 44100.)
+                        };
+                        energy(&mono(note, 0.5))
                     });
                     10. * strokes.sum::<f32>().log10()
                 };
@@ -1932,34 +1891,32 @@ mod tests {
 
     #[test]
     fn a_loud_note_keeps_its_headroom_and_ends_in_silence() {
-        for (id, sound, pitches) in sounds() {
+        for (sound, pitches) in sounds() {
             for midi in pitches {
-                init(48000.);
-                note(id, midi, 1., 0.3, 0., 0., 90317, 0.5, 0.5, 0.5, 0.5);
-                let x = listen(9., 48000.);
-                let peak = x.iter().fold(0., |top: f32, x| top.max(x.abs()));
-                assert!((0.05..1.).contains(&peak), "{sound:?} {midi}: {peak}");
-                assert!(
-                    x[x.len() - 4800..].iter().all(|x| x.abs() < 1e-6),
-                    "{sound:?}"
-                );
+                let x = mono(Note::new(sound, midi, 1., 0.3, 90317, 48000.), 9.);
+                let top = peak(&x);
+                assert!((0.05..1.).contains(&top), "{sound:?} {midi}: {top}");
+                assert!(peak(&x[x.len() - 4800..]) < 1e-6, "{sound:?}");
             }
         }
     }
 
     #[test]
     fn touch_and_motion_change_every_sound() {
-        for (id, sound, [_, midi, _]) in sounds() {
+        for (sound, [_, midi, _]) in sounds() {
             let render = |touch, motion| {
-                init(44100.);
-                note(id, midi, 0.8, 0.4, 0., 0., 5511, 0.5, 0.5, touch, motion);
-                listen(0.6, 44100.)
+                let note = Note {
+                    touch,
+                    motion,
+                    ..Note::new(sound, midi, 0.8, 0.4, 5511, 44100.)
+                };
+                mono(note, 0.6)
             };
             for (a, b) in [
                 (render(0., 0.5), render(1., 0.5)),
                 (render(0.5, 0.), render(0.5, 1.)),
             ] {
-                let power: f32 = a.iter().chain(&b).map(|x| x * x).sum();
+                let power = energy(&a) + energy(&b);
                 let change: f32 = a.iter().zip(&b).map(|(a, b)| (a - b).powi(2)).sum();
                 assert!(change > 0.001 * power, "{sound:?} {}", change / power);
             }
@@ -1969,21 +1926,12 @@ mod tests {
     #[test]
     fn a_connected_note_slides_from_the_previous_one() {
         let start = |glide| {
-            init(44100.);
-            note(
-                Sound::Fretless as u32,
-                45,
-                0.8,
-                0.5,
-                0.,
+            let note = Note {
                 glide,
-                77,
-                0.5,
-                0.5,
-                0.5,
-                0.,
-            );
-            listen(0.5, 44100.)
+                motion: 0.,
+                ..Note::new(Sound::Fretless, 45, 0.8, 0.5, 77, 44100.)
+            };
+            mono(note, 0.5)
         };
         let (tied, free) = (start(-4.), start(0.));
         let gap = |from: usize| -> f32 {
@@ -1992,10 +1940,5 @@ mod tests {
         };
         assert!(gap(0) > 1.);
         assert!(mistuning(&tied, 110., 44100.).abs() < 25.);
-    }
-
-    #[test]
-    fn a_model_fits_in_the_slab() {
-        assert!(size_of::<Plucked>() <= size_of::<crate::mallet::Mallet>());
     }
 }

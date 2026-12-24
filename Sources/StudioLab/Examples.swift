@@ -1,14 +1,38 @@
 import AVFoundation
+import LabSupport
 import Music
 
 extension Lab {
-    /// Round-trip the files just staged for the listener, not the in-memory scores.
-    /// No files are modified. A copied vocal take must survive reopening with its FX.
+    static func publish(_ song: Session, bank: SoundBank) throws -> RenderedAudio {
+        guard let entry = try ShowcaseSong.all().first(where: { $0.title == song.title }) else {
+            throw StudioError.message("Add \(song.title) to Benchmarks/showcase.json.")
+        }
+        let destination = Evidence.folder.appendingPathComponent(song.title)
+        let project = destination.appendingPathExtension("orbita")
+        try Project(song).write(to: project)
+        let saved = try Project.read(from: project)
+        guard saved == song else { throw StudioError.message("\(song.title) changed after reopening.") }
+        try MIDI.encode(saved, performed: true).write(to: destination.appendingPathExtension("mid"))
+        var mix = try Bounce.render(saved, bank: bank, clips: saved.prepareClips())
+        if let loudness = entry.loudness { _ = try mix.match(loudness, seamless: true) }
+        try mix.write(to: destination.appendingPathExtension("wav"))
+        return mix
+    }
+
+    static func examples() throws {
+        let bank = try SoundBank()
+        for song in ShowcaseSong.bundled {
+            let mix = try publish(song, bank: bank)
+            print(
+                song.title, song.meter.numerator, "/", song.meter.denominator, song.bpm,
+                try Loudness(mix, seamless: true).description)
+        }
+    }
+
     static func verifyExamples(at directory: URL) throws {
         let bank = try SoundBank()
-        let main = ["Night Drive", "After Hours", "Backlit"]
-        let titles = main + Sessions.miniatures.map(\.title)
-        for title in titles {
+        for entry in try ShowcaseSong.all() {
+            let title = entry.title
             try autoreleasepool {
                 let base = directory.appendingPathComponent(title)
                 let project = try Project.open(base.appendingPathExtension("orbita"))
@@ -26,16 +50,13 @@ extension Lab {
                 else {
                     throw StudioError.message("Unexpected MIDI content in \(title).")
                 }
-                var clips = [String: NativeClip]()
-                for part in song.tracks {
-                    if let take = part.take { clips[part.id] = try NativeClip(take, in: song) }
-                }
-                let count = ["After Hours": 1, "Backlit": 2][title] ?? 0
-                guard clips.count == count else { throw StudioError.message("Missing voice in \(title).") }
+                let clips = try song.prepareClips()
+                guard clips.count == entry.takes else { throw StudioError.message("Missing voice in \(title).") }
                 var rendered = try Bounce.render(song, bank: bank, clips: clips)
-                if !main.contains(title) { _ = try rendered.match(-16, seamless: true) }
+                if let loudness = entry.loudness { _ = try rendered.match(loudness, seamless: true) }
                 let file = try AVAudioFile(forReading: base.appendingPathExtension("wav"))
-                guard file.processingFormat.channelCount == 2, file.processingFormat.sampleRate == 48000,
+                guard file.processingFormat.channelCount == 2,
+                    file.processingFormat.sampleRate == Double(Session.rate),
                     file.length == rendered.frames,
                     let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: .init(file.length))
                 else { throw StudioError.message("Invalid wave format in \(title).") }

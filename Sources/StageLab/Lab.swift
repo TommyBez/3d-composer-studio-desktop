@@ -1,111 +1,99 @@
 import AppKit
+import LabSupport
 import Music
 import StageKit
 
 @main struct StageLab {
     static func main() async {
-        if CommandLine.arguments.contains("engine") {
-            print(AudioDevice.engineDigest)
-            return
+        await runLab(
+            "StageLab",
+            [
+                "still": { try still($0) },
+                "movie": { try await movie($0) },
+                "editing": { _ in try measureEditing() },
+                "engine": { _ in print(AudioDevice.engineDigest) },
+            ], otherwise: { try still($0) })
+    }
+
+    static func movie(_ arguments: [String]) async throws {
+        let uhd = arguments.contains("uhd")
+        let titles = arguments.filter { $0 != "uhd" }
+        let featured = try ShowcaseSong.all().filter { $0.feature != nil }
+        guard titles.allSatisfy({ title in featured.contains { $0.title == title } }) else {
+            throw StudioError.message("Choose from " + featured.map(\.title).joined(separator: ", ") + ".")
         }
-        if CommandLine.arguments.contains("editing") {
-            do { try measureEditing() } catch {
-                print(error)
-                exit(1)
+        let bank = try SoundBank()
+        for song in featured where titles.isEmpty || titles.contains(song.title) {
+            var lens = Lens()
+            guard let mode = Lens.Mode.allCases.first(where: { $0.label == song.feature?.light }) else {
+                throw StudioError.message("Unknown light for \(song.title).")
             }
-            return
-        }
-        let dir = URL(fileURLWithPath: ".build/evidence", isDirectory: true)
-        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
-            print(error.localizedDescription)
-            exit(1)
-        }
-        if CommandLine.arguments.contains("movie") {
-            do {
-                let tour = CommandLine.arguments.contains("tour")
-                let uhd = CommandLine.arguments.contains("uhd")
-                let backlit = CommandLine.arguments.contains("backlit")
-                let name = tour ? "After Hours" : backlit ? "Backlit" : "Night Drive"
-                let score =
-                    try (tour || backlit)
-                    ? Project.read(from: dir.appendingPathComponent(name + ".orbita")) : Sessions.opening
-                var clips = [String: NativeClip]()
-                for part in score.tracks {
-                    if let take = part.take { clips[part.id] = try NativeClip(take, in: score) }
-                }
-                let audio = try Bounce.render(score, bank: SoundBank(), clips: clips)
-                let file = dir.appendingPathComponent(name + (uhd ? " 4K" : "") + ".mp4")
-                let temp = OutputFile.staging(file)
-                defer { try? FileManager.default.removeItem(at: temp) }
-                var lens = Lens()
-                if tour { lens.mode = 3 }
-                if backlit { lens.mode = 1 }
-                let width = uhd ? 3840 : 1920
-                let start = Date()
+            lens.mode = mode
+            let score = try song.session()
+            let audio = try Bounce.render(score, bank: bank, clips: score.prepareClips())
+            let file = Evidence.folder.appendingPathComponent(score.title + (uhd ? " 4K" : "") + ".mp4")
+            let width = uhd ? 3840 : 1920
+            let start = Date()
+            try await OutputFile.replacing(file) { [lens] temp in
                 try await Movie.render(score: score, audio: audio, lens: lens, to: temp, width: width, fps: 60)
-                print(
-                    "Rendered", file.lastPathComponent, width, "60 fps", audio.duration, "s in",
-                    Date().timeIntervalSince(start), "s")
-                try OutputFile.install(temp, to: file)
-            } catch {
-                print(error)
-                exit(1)
             }
-            return
-        }
-        do { try run() } catch {
-            print(error)
-            exit(1)
+            print(
+                "Rendered", file.lastPathComponent, width, "60 fps", audio.duration, "s in",
+                Date().timeIntervalSince(start), "s")
         }
     }
-    static func run() throws {
-        let args = CommandLine.arguments
-        let size = args.dropFirst().compactMap(Int.init)
-        var s = Sessions.opening
-        if args.contains("empty") { s = Session() }
-        if args.contains("tour") {
-            s = try Project.read(from: URL(fileURLWithPath: ".build/evidence/After Hours.orbita"))
+
+    /// Arguments in any order: a song or starter by name, or `empty`; a light; `matte`; `quiet`;
+    /// and up to four numbers for width, height, frames and tracks.
+    static func still(_ arguments: [String]) throws {
+        let words = Set(arguments.map { $0.lowercased() })
+        var score = words.contains("empty") ? Session() : Sessions.opening
+        if let song = try ShowcaseSong.all().first(where: { words.contains($0.title.lowercased()) }) {
+            score = try song.session()
+        } else if let starter = Starter.all.first(where: { words.contains($0.name.lowercased()) }) {
+            score = starter.song
         }
-        if args.contains("disco") { s = Starter.all.first(where: { $0.song.bpm == 122 })!.song }
-        if args.contains("64") {
-            s.tracks = (0..<64)
+        var lens = Lens()
+        lens.mode = Lens.Mode.allCases.first { words.contains("\($0)") } ?? .nebula
+        if words.contains("matte") { lens.glow = 0 }
+        if words.contains("quiet") { lens.rings = false }
+        let size = arguments.compactMap(Int.init)
+        if let count = size.dropFirst(3).first {
+            // Track IDs seed the picture.
+            let tracks = score.tracks
+            score.tracks = (0..<count)
                 .map { i in
-                    var t = s.tracks[i % 8]
-                    t.id += String(i)
-                    return t
+                    var track = tracks[i % tracks.count]
+                    track.id += String(i)
+                    return track
                 }
         }
+
         let start = Date()
         let renderer = try Renderer()
         let target = try renderer.texture(width: size.first ?? 1440, height: size.dropFirst().first ?? 740)
-        renderer.scene.update(s)
+        renderer.scene.update(score)
         print(renderer.device.name, target.width, target.height, "build", Date().timeIntervalSince(start))
         let count = size.dropFirst(2).first ?? 6
         var times = [Double]()
         let begin = Date()
         for i in 0..<count {
             try autoreleasepool {
-                var lens = Lens()
-                if args.contains("ice") { lens.mode = 1 }
-                if args.contains("solar") { lens.mode = 2 }
-                if args.contains("halo") { lens.mode = 3 }
-                if args.contains("matte") { lens.glow = 0 }
-                if args.contains("quiet") { lens.rings = false }
                 let beat = count <= 10 ? Double(i) * 0.672 : Double(i) * 0.043
                 let t = try renderer.render(
-                    into: target, beat: beat, time: beat * 60 / s.bpm, lens: lens, wait: true)
+                    into: target, beat: beat, time: beat * 60 / score.bpm, lens: lens, wait: true)
                 if i > 0 { times.append(t) }
                 if i == 0 || count <= 10 {
                     let png = NSBitmapImageRep(cgImage: try renderer.still(target))
                     try png.representation(using: .png, properties: [:])?
-                        .write(to: URL(fileURLWithPath: ".build/evidence/stage-\(i).png"))
+                        .write(to: Evidence.folder.appendingPathComponent("stage-\(i).png"))
                 }
             }
         }
         if !times.isEmpty {
-            times.sort()
+            let timing = Percentiles(times)
             print(
-                "\(count) frames, GPU median \(times[times.count/2]) p95 \(times[times.count*95/100]) max \(times.last!) ms, wall",
+                "\(count) frames, GPU median \(timing[50]) p95 \(timing[95]) max \(timing.max) ms, wall",
                 Date().timeIntervalSince(begin))
         }
     }

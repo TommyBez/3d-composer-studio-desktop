@@ -2,30 +2,26 @@ import AVFoundation
 import CStudio
 import Foundation
 
-/// A mix and its stems use the same timeline, limiter compensation, edge fades
-/// and exact last loop. Keep only the pre-roll overlap and the current block
-/// in memory for each file, regardless of the number of passes.
 private struct Timeline {
-    static let block = 4096
+    static let block = Int(ORB_STEM_FRAMES)
     let device: AudioDevice
     let start, end, lastPass, overlap, fade: Int
     init(_ song: Session, _ bank: SoundBank, _ clips: [String: NativeClip], _ loops: Int, _ seamless: Bool) throws {
         _ = try song.validated()
-        guard (1...64).contains(loops), song.frames * loops <= 86_400_000 else {
-            throw StudioError.message("Choose an export of 30 minutes or less.")
+        guard Bounce.passes.contains(loops), song.frames * loops <= Bounce.maxMinutes * 60 * Session.rate else {
+            throw StudioError.message("Choose an export of \(Bounce.maxMinutes) minutes or less.")
         }
         device = AudioDevice(bank: bank)
         try device.update(song, clips: clips)
         device.setLoop(seamless || loops > 1)
         device.playing = true
         start = (seamless ? song.frames : 0) + AudioDevice.latency
-        end = start + song.frames * loops + (seamless ? 0 : 144000)
+        end = start + song.frames * loops + Bounce.tail(seamless: seamless)
         lastPass = seamless ? -1 : (loops - 1) * song.frames
         overlap = seamless ? min(1440, song.frames / 4) : 0
         fade = seamless ? 0 : 960
     }
 
-    /// The callback also runs during warmup, with a zero-length write.
     func walk(_ render: (_ frame: Int, _ count: Int, _ skip: Int) throws -> Void) throws {
         var i = 0
         while i < end {
@@ -39,8 +35,6 @@ private struct Timeline {
 
     struct Channel {
         private var previous = [Float]()
-        /// Rotate the end of the last pass into the samples immediately
-        /// preceding the first beat. The oscillators need not be periodic.
         mutating func process(
             _ timeline: Timeline, frame: Int, count: Int, skip: Int,
             source: UnsafePointer<Float>, output: UnsafeMutablePointer<Float>
@@ -70,6 +64,10 @@ private struct Timeline {
 }
 
 package enum Bounce {
+    package static let passes = 1...64
+    fileprivate static let maxMinutes = 30
+    package static func tail(seamless: Bool) -> Int { seamless ? 0 : Int(ORB_TAIL_FRAMES) }
+
     package static func render(
         _ session: Session, bank: SoundBank, clips: [String: NativeClip] = [:],
         loops: Int = 1, seamless: Bool = true
@@ -119,15 +117,11 @@ package enum Bounce {
             let label = index == tracks.count ? "Shared FX" : OutputFile.title(tracks[index].name)
             return directory.appendingPathComponent(String(format: "%02d ", index + 1) + label + ".wav")
         }
-        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+        let format = AVAudioFormat.studio(channels: 2)
         guard let block = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Timeline.block)),
             let channels = block.floatChannelData
         else { throw StudioError.message("Cannot prepare the stem buffers.") }
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
-            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
-            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
-        ]
+        let settings = AVAudioFormat.pcmSettings(channels: 2, bits: 32, float: true)
         let writers = try files.map {
             try AVAudioFile(forWriting: $0, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         }

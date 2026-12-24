@@ -1,116 +1,62 @@
 //! Percussion played by hand, one instrument per track. The pitch chooses the
 //! stroke; a key the instrument does not have plays its main one.
-use crate::math::Chunk;
+use crate::note::{Note, Played};
+use crate::sound::Hand;
 use crate::strike::{Color::*, Strike};
-use crate::{Driver, Note, Sound};
 
-pub(crate) struct Hands(Strike);
+type Recipe = fn(&mut Strike, u32);
 
-// The keys of every instrument in src/music/catalog.ts, main stroke first.
-pub fn strokes(sound: Sound) -> &'static [u32] {
-    use Sound::*;
-    match sound {
-        Congas => &[63, 64, 62],
-        Bongos => &[60, 61],
-        Timbales => &[65, 66],
-        Cowbell => &[56],
-        Claves => &[75],
-        Woodblock => &[76, 77],
-        Guiro => &[73, 74],
-        Cabasa => &[69],
-        Maracas => &[82],
-        Agogo => &[67, 68],
-        Triangle => &[81, 80],
-        Castanets => &[85],
-        Clap => &[39],
-        Snap => &[31],
-        Sleigh => &[83],
-        Cuica => &[79, 78],
-        Surdo => &[87, 86],
-        Cajon => &[90, 91, 92],
-        Djembe => &[93, 94, 95],
-        Darbuka => &[96, 97, 98],
-        Tabla => &[99, 100, 101],
-        _ => &[102, 103, 104],
-    }
-}
-
-impl Hands {
-    pub fn play(n: &Note) -> (Driver, f32, f32, f32) {
-        use Sound::*;
-        let mut s = Strike::new(n, false);
-        let recipe = match n.sound {
-            Congas => congas,
-            Bongos => bongos,
-            Timbales => timbales,
-            Cowbell => cowbell,
-            Claves => claves,
-            Woodblock => woodblock,
-            Guiro => guiro,
-            Cabasa => cabasa,
-            Maracas => maracas,
-            Agogo => agogo,
-            Triangle => triangle,
-            Castanets => castanets,
-            Clap => clap,
-            Snap => snap,
-            Sleigh => sleigh,
-            Cuica => cuica,
-            Surdo => surdo,
-            Cajon => cajon,
-            Djembe => djembe,
-            Darbuka => darbuka,
-            Tabla => tabla,
-            _ => taiko,
-        };
-        let stroke = strokes(n.sound)
-            .iter()
-            .position(|k| *k == n.midi)
-            .unwrap_or(0);
-        recipe(&mut s, stroke);
-        let level = levels(n.sound)[stroke];
-        let (model, tail) = s.close();
-        (Driver::Hands(Self(model)), 0.0004, tail, level * n.v)
-    }
-    pub fn render(&mut self, left: &mut Chunk, right: &mut Chunk) {
-        self.0.render(left, right)
-    }
-}
-
-// Measured against the tambourine and the drums of the original kits.
+// The key and the level of every stroke, main one first. The keys are `hits`
+// in Resources/Instruments.json, the levels measured against the tambourine
+// and the drums of the original kits.
 #[rustfmt::skip]
-fn levels(sound: Sound) -> [f32; 3] {
-    use Sound::*;
-    match sound {
-        Congas => [0.302, 0.279, 0.528],
-        Bongos => [0.454, 0.391, 0.],
-        Timbales => [0.364, 0.342, 0.],
-        Cowbell => [0.222, 0., 0.],
-        Claves => [0.243, 0., 0.],
-        Woodblock => [0.416, 0.392, 0.],
-        Guiro => [0.73, 0.476, 0.],
-        Cabasa => [0.45, 0., 0.],
-        Maracas => [0.586, 0., 0.],
-        Agogo => [0.16, 0.152, 0.],
-        Triangle => [0.128, 0.27, 0.],
-        Castanets => [0.604, 0., 0.],
-        Clap => [0.495, 0., 0.],
-        Snap => [0.491, 0., 0.],
-        Sleigh => [0.286, 0., 0.],
-        Cuica => [0.0834, 0.0919, 0.],
-        Surdo => [0.303, 0.536, 0.],
-        Cajon => [0.346, 0.467, 0.63],
-        Djembe => [0.303, 0.376, 0.405],
-        Darbuka => [0.269, 0.315, 0.619],
-        Tabla => [0.223, 0.352, 0.282],
-        _ => [0.321, 0.355, 0.715],
+fn instrument(hand: Hand) -> (Recipe, &'static [(u32, f32)]) {
+    use Hand::*;
+    match hand {
+        Congas => (congas, &[(63, 0.302), (64, 0.279), (62, 0.528)]),
+        Bongos => (bongos, &[(60, 0.454), (61, 0.391)]),
+        Timbales => (timbales, &[(65, 0.364), (66, 0.342)]),
+        Cowbell => (cowbell, &[(56, 0.222)]),
+        Claves => (claves, &[(75, 0.243)]),
+        Woodblock => (woodblock, &[(76, 0.416), (77, 0.392)]),
+        Guiro => (guiro, &[(73, 0.73), (74, 0.476)]),
+        Cabasa => (cabasa, &[(69, 0.45)]),
+        Maracas => (maracas, &[(82, 0.586)]),
+        Agogo => (agogo, &[(67, 0.16), (68, 0.152)]),
+        Triangle => (triangle, &[(81, 0.128), (80, 0.27)]),
+        Castanets => (castanets, &[(85, 0.604)]),
+        Clap => (clap, &[(39, 0.495)]),
+        Snap => (snap, &[(31, 0.491)]),
+        Sleigh => (sleigh, &[(83, 0.286)]),
+        Cuica => (cuica, &[(79, 0.0834), (78, 0.0919)]),
+        Surdo => (surdo, &[(87, 0.303), (86, 0.536)]),
+        Cajon => (cajon, &[(90, 0.346), (91, 0.467), (92, 0.63)]),
+        Djembe => (djembe, &[(93, 0.303), (94, 0.376), (95, 0.405)]),
+        Darbuka => (darbuka, &[(96, 0.269), (97, 0.315), (98, 0.619)]),
+        Tabla => (tabla, &[(99, 0.223), (100, 0.352), (101, 0.282)]),
+        Taiko => (taiko, &[(102, 0.321), (103, 0.355), (104, 0.715)]),
     }
 }
 
-fn congas(s: &mut Strike, stroke: usize) {
+#[cfg(test)]
+pub fn strokes(hand: Hand) -> impl Iterator<Item = u32> {
+    instrument(hand).1.iter().map(|(key, _)| *key)
+}
+
+pub fn play(n: &Note, hand: Hand) -> Played<Strike> {
+    let (recipe, strokes) = instrument(hand);
+    let own = strokes.iter().find(|(key, _)| *key == n.midi);
+    let (key, level) = *own.unwrap_or(&strokes[0]);
+    let mut s = Strike::new(n, false);
+    s.level = level;
+    recipe(&mut s, key);
+    s.close()
+}
+
+fn congas(s: &mut Strike, key: u32) {
     // The barrel sustains the first two modes; the palm kills everything.
-    let hz = if stroke == 1 { 158. } else { 212. };
-    if stroke == 2 {
+    let hz = if key == 64 { 158. } else { 212. };
+    if key == 62 {
         s.skin(hz * 1.04, 0.6, 0.026, 0.75);
         s.hiss(Band(1900., 0.8), 0.24, 0.0065);
         s.hiss(Band(900., 1.), 0.12, 0.012);
@@ -118,15 +64,15 @@ fn congas(s: &mut Strike, stroke: usize) {
         s.pan = 0.1;
         return;
     }
-    s.skin(hz, 0.85, if stroke == 1 { 0.13 } else { 0.105 }, 0.3);
+    s.skin(hz, 0.85, if key == 64 { 0.13 } else { 0.105 }, 0.3);
     s.flex(0.035, 0.03);
     s.mode(hz * 2.02, 0.12, 0.05, 0.);
     s.hiss(Band(1350., 0.7), 0.11, 0.005);
-    s.pan = if stroke == 1 { -0.15 } else { 0.1 };
+    s.pan = if key == 64 { -0.15 } else { 0.1 };
 }
 
-fn bongos(s: &mut Strike, stroke: usize) {
-    let low = stroke == 1;
+fn bongos(s: &mut Strike, key: u32) {
+    let low = key == 61;
     let hz = if low { 296. } else { 404. };
     s.skin(hz, 0.8, if low { 0.062 } else { 0.045 }, 0.42);
     s.flex(0.03, 0.012);
@@ -134,8 +80,8 @@ fn bongos(s: &mut Strike, stroke: usize) {
     s.pan = if low { -0.14 } else { 0.14 };
 }
 
-fn timbales(s: &mut Strike, stroke: usize) {
-    let low = stroke == 1;
+fn timbales(s: &mut Strike, key: u32) {
+    let low = key == 66;
     let hz = if low { 208. } else { 287. };
     // A stick on a thin skin over a shell of steel that keeps ringing.
     s.skin(hz, 0.6, if low { 0.15 } else { 0.12 }, 0.6);
@@ -153,7 +99,7 @@ fn timbales(s: &mut Strike, stroke: usize) {
     s.pan = if low { -0.14 } else { 0.14 };
 }
 
-fn cowbell(s: &mut Strike, _: usize) {
+fn cowbell(s: &mut Strike, _: u32) {
     // The mouth and the edge speak a fifth apart over a clank of steel.
     s.modes(
         0.45,
@@ -171,7 +117,7 @@ fn cowbell(s: &mut Strike, _: usize) {
     s.hiss(Band(2700., 0.8), 0.24, 0.003);
 }
 
-fn claves(s: &mut Strike, _: usize) {
+fn claves(s: &mut Strike, _: u32) {
     // One bar resting on a cupped hand: almost a single partial.
     s.modes(
         0.8,
@@ -181,8 +127,8 @@ fn claves(s: &mut Strike, _: usize) {
     s.hiss(Band(3400., 1.), 0.1, 0.0012);
 }
 
-fn woodblock(s: &mut Strike, stroke: usize) {
-    let low = stroke == 1;
+fn woodblock(s: &mut Strike, key: u32) {
+    let low = key == 77;
     let hz = if low { 742. } else { 1085. };
     s.modes(
         0.7,
@@ -198,9 +144,9 @@ fn woodblock(s: &mut Strike, stroke: usize) {
     s.pan = if low { -0.12 } else { 0.12 };
 }
 
-fn guiro(s: &mut Strike, stroke: usize) {
+fn guiro(s: &mut Strike, key: u32) {
     // The stick falls from tooth to tooth and the gourd answers each time.
-    let long = stroke == 1;
+    let long = key == 74;
     let (length, teeth) = if long { (0.17, 88.) } else { (0.034, 145.) };
     let teeth = teeth * (0.8 + 0.4 * s.motion) * (0.85 + 0.2 * s.v);
     let rise = if long { 0.05 } else { 0.012 };
@@ -220,7 +166,7 @@ fn guiro(s: &mut Strike, stroke: usize) {
     }
 }
 
-fn cabasa(s: &mut Strike, _: usize) {
+fn cabasa(s: &mut Strike, _: u32) {
     // Steel beads turn on a corrugated cylinder: a short, dense crunch.
     let beads = 1900. + 900. * s.motion;
     for (color, level) in [
@@ -236,7 +182,7 @@ fn cabasa(s: &mut Strike, _: usize) {
     }
 }
 
-fn maracas(s: &mut Strike, _: usize) {
+fn maracas(s: &mut Strike, _: u32) {
     // The seeds gather on the way and land together on the shell.
     let late = 0.017;
     let seeds = 3300. + 1500. * s.motion;
@@ -253,8 +199,8 @@ fn maracas(s: &mut Strike, _: usize) {
     }
 }
 
-fn agogo(s: &mut Strike, stroke: usize) {
-    let low = stroke == 1;
+fn agogo(s: &mut Strike, key: u32) {
+    let low = key == 68;
     let hz = if low { 688. } else { 967. };
     s.modes(
         0.5,
@@ -271,10 +217,10 @@ fn agogo(s: &mut Strike, stroke: usize) {
     s.pan = if low { -0.12 } else { 0.12 };
 }
 
-fn triangle(s: &mut Strike, stroke: usize) {
+fn triangle(s: &mut Strike, key: u32) {
     // A bent steel rod has no fundamental to speak of. Pairs of close modes,
     // in and out of its plane, beat slowly.
-    let time = if stroke == 1 { 0.032 } else { 0.95 };
+    let time = if key == 80 { 0.032 } else { 0.95 };
     for (i, (hz, level, decay)) in [
         (1410., 0.12, 0.9),
         (2585., 0.2, 1.),
@@ -296,7 +242,7 @@ fn triangle(s: &mut Strike, stroke: usize) {
     s.hiss(High(7000., 0.8), 0.05, 0.0015);
 }
 
-fn castanets(s: &mut Strike, _: usize) {
+fn castanets(s: &mut Strike, _: u32) {
     // The two shells close, open and close again on the thumb.
     let bounce = 0.021 - 0.006 * s.v;
     let third = 0.12 + 0.3 * s.motion;
@@ -314,7 +260,7 @@ fn castanets(s: &mut Strike, _: usize) {
     s.drive = 1.6;
 }
 
-fn clap(s: &mut Strike, _: usize) {
+fn clap(s: &mut Strike, _: u32) {
     // Three pairs of cupped hands, each with its own cavity, and the walls.
     s.hiss(Band(880., 1.9), 0.3, 0.007)
         .again(0.014, 0.2, 0.007)
@@ -330,7 +276,7 @@ fn clap(s: &mut Strike, _: usize) {
     s.hiss(Band(1300., 0.5), 0.03, 0.075).rise(0.009).wide(0.9);
 }
 
-fn snap(s: &mut Strike, _: usize) {
+fn snap(s: &mut Strike, _: u32) {
     // The finger slides, then hits the palm: one pop of a small cavity.
     s.modes(
         0.35,
@@ -343,7 +289,7 @@ fn snap(s: &mut Strike, _: usize) {
     s.drive = 1.6;
 }
 
-fn sleigh(s: &mut Strike, _: usize) {
+fn sleigh(s: &mut Strike, _: u32) {
     // A strap of small bells: hundreds of taps on narrow, high resonances.
     let taps = 170. + 90. * s.motion;
     for (hz, level) in [(3150., 0.22), (4720., 0.3), (6380., 0.3), (8900., 0.22)] {
@@ -355,10 +301,10 @@ fn sleigh(s: &mut Strike, _: usize) {
     }
 }
 
-fn cuica(s: &mut Strike, stroke: usize) {
+fn cuica(s: &mut Strike, key: u32) {
     // A wet cloth pulls a stick tied to the skin. It slips and grips like a
     // bow, and the thumb on the head moves the pitch.
-    let muted = stroke == 1;
+    let muted = key == 78;
     let hz = if muted { 262. } else { 438. };
     s.saw(hz);
     s.slide(
@@ -376,8 +322,8 @@ fn cuica(s: &mut Strike, stroke: usize) {
     s.hiss(Band(2300., 0.8), 0.018, time).rise(0.01);
 }
 
-fn surdo(s: &mut Strike, stroke: usize) {
-    if stroke == 1 {
+fn surdo(s: &mut Strike, key: u32) {
+    if key == 86 {
         s.skin(69., 0.9, 0.05, 0.4);
         s.hiss(Low(700., 0.7), 0.16, 0.012);
     } else {
@@ -387,10 +333,10 @@ fn surdo(s: &mut Strike, stroke: usize) {
     }
 }
 
-fn cajon(s: &mut Strike, stroke: usize) {
+fn cajon(s: &mut Strike, key: u32) {
     // Air in the box, the front panel, and the wires that lean on it.
-    match stroke {
-        0 => {
+    match key {
+        90 => {
             s.drum(79., 1., 0.085).fall(0.22, 0.014);
             s.modes(
                 0.24,
@@ -400,7 +346,7 @@ fn cajon(s: &mut Strike, stroke: usize) {
             s.hiss(Low(900., 0.7), 0.12, 0.007);
             s.hiss(Band(3400., 0.6), 0.022, 0.04);
         }
-        1 => {
+        91 => {
             s.modes(
                 0.5,
                 0.04,
@@ -432,15 +378,15 @@ fn cajon(s: &mut Strike, stroke: usize) {
     }
 }
 
-fn djembe(s: &mut Strike, stroke: usize) {
-    match stroke {
+fn djembe(s: &mut Strike, key: u32) {
+    match key {
         // The goblet is a Helmholtz resonator, far below the skin.
-        0 => {
+        93 => {
             s.drum(74., 1., 0.11).fall(0.14, 0.02);
             s.modes(0.12, 0.05, &[(243., 1., 1.), (388., 0.6, 0.8)]);
             s.hiss(Low(800., 0.7), 0.1, 0.008);
         }
-        1 => {
+        94 => {
             s.skin(338., 0.8, 0.075, 0.45);
             s.mode(77., 0.12, 0.06, 0.);
             s.hiss(Band(1700., 0.8), 0.12, 0.005);
@@ -463,9 +409,9 @@ fn djembe(s: &mut Strike, stroke: usize) {
     }
 }
 
-fn darbuka(s: &mut Strike, stroke: usize) {
-    match stroke {
-        0 => {
+fn darbuka(s: &mut Strike, key: u32) {
+    match key {
+        96 => {
             s.drum(112., 1., 0.095).fall(0.12, 0.016);
             s.modes(
                 0.16,
@@ -474,7 +420,7 @@ fn darbuka(s: &mut Strike, stroke: usize) {
             );
             s.hiss(Band(1300., 0.8), 0.09, 0.005);
         }
-        1 => {
+        97 => {
             // A finger on the metal rim: the skin rings high and clean.
             s.modes(
                 0.42,
@@ -503,8 +449,8 @@ fn darbuka(s: &mut Strike, stroke: usize) {
     }
 }
 
-fn tabla(s: &mut Strike, stroke: usize) {
-    if stroke == 0 {
+fn tabla(s: &mut Strike, key: u32) {
+    if key == 99 {
         // The heel of the hand slides on the bass drum while it still rings,
         // so the pitch climbs instead of falling.
         s.drum(142., 0.9, 0.19).fall(-0.42, 0.075);
@@ -515,7 +461,7 @@ fn tabla(s: &mut Strike, stroke: usize) {
     }
     // The paste in the middle of the small drum makes its modes harmonic.
     let hz = 293.7;
-    let (partials, decay): ([f32; 6], f32) = if stroke == 1 {
+    let (partials, decay): ([f32; 6], f32) = if key == 100 {
         ([0.16, 0.75, 1., 0.5, 0.35, 0.2], 0.075)
     } else {
         ([0.8, 1., 0.42, 0.14, 0.08, 0.04], 0.17)
@@ -530,17 +476,13 @@ fn tabla(s: &mut Strike, stroke: usize) {
             0.,
         );
     }
-    s.hiss(
-        Band(3400., 1.),
-        if stroke == 1 { 0.2 } else { 0.06 },
-        0.0035,
-    );
+    s.hiss(Band(3400., 1.), if key == 100 { 0.2 } else { 0.06 }, 0.0035);
     s.pan = 0.14;
 }
 
-fn taiko(s: &mut Strike, stroke: usize) {
-    match stroke {
-        0 => {
+fn taiko(s: &mut Strike, key: u32) {
+    match key {
+        102 => {
             // A thick skin nailed to a carved trunk, struck by a club.
             s.skin(72., 0.9, 0.25, 0.1);
             s.flex(0.24, 0.045);
@@ -548,7 +490,7 @@ fn taiko(s: &mut Strike, stroke: usize) {
             s.hiss(Low(850., 0.7), 0.24, 0.009);
             s.hiss(Low(230., 0.7), 0.07, 0.24).rise(0.02).wide(0.8);
         }
-        1 => {
+        103 => {
             s.skin(97., 0.8, 0.15, 0.85);
             s.flex(0.1, 0.03);
             s.hiss(Band(1500., 0.7), 0.16, 0.007);

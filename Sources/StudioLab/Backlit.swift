@@ -2,8 +2,6 @@ import Foundation
 import Music
 
 extension Lab {
-    /// An eight-bar studio session with a real sung pickup and a harmony
-    /// answer. The audio source lives beside the benchmarks, outside the app.
     static func backlit() throws {
         let chords = ["Am9", "Dm9", "Fmaj9", "G13", "Am9", "Cmaj9", "Dm9", "E7b9"]
         var song = Session(title: "Backlit", bpm: 124, chords: chords)
@@ -156,20 +154,7 @@ extension Lab {
         refrain.width = 1.2
         song.tracks = [keys, bass, kit, rhythm, air, shaker, lead, hook, refrain]
         for i in song.tracks.indices { song.tracks[i].notes.sort(by: Note.order) }
-        _ = try song.validated()
-        let url = output.appendingPathComponent(song.title)
-        let project = url.appendingPathExtension("orbita")
-        try Project(song).write(to: project)
-        let saved = try Project.read(from: project)
-        guard saved == song else { throw StudioError.message("Vocal session changed on reopen.") }
-        let bank = try SoundBank()
-        var clips = [String: NativeClip]()
-        for part in saved.tracks {
-            if let take = part.take { clips[part.id] = try NativeClip(take, in: saved) }
-        }
-        let mix = try Bounce.render(saved, bank: bank, clips: clips)
-        try mix.write(to: url.appendingPathExtension("wav"))
-        try MIDI.encode(saved, performed: true).write(to: url.appendingPathExtension("mid"))
-        print(saved.title, saved.bpm, saved.tracks.count, "tracks", mix.duration)
+        let mix = try publish(song, bank: SoundBank())
+        print(song.title, song.bpm, song.tracks.count, "tracks", mix.duration)
     }
 }

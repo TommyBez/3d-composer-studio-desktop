@@ -58,7 +58,6 @@ impl Period {
         soft + blend * (loud - soft)
     }
 
-    // Four players at different points of the period.
     #[inline(always)]
     pub fn chorus(&self, phase: F4, blend: F4) -> F4 {
         let at = phase * F4::splat(SIZE as f32);

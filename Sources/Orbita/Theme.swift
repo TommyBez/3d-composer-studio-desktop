@@ -2,23 +2,37 @@ import Music
 import StageKit
 import SwiftUI
 
+/// Red, green and blue from 0 to 1.
+private func channels(_ hex: UInt32) -> SIMD3<Double> {
+    SIMD3(Double(hex >> 16), Double((hex >> 8) & 255), Double(hex & 255)) / 255
+}
+/// The colours that both SwiftUI and AppKit draw.
+enum Palette {
+    static let desk: UInt32 = 0x15161A
+    static let lime: UInt32 = 0xD4FF71
+}
+extension NSColor {
+    convenience init(hex: UInt32) {
+        let c = channels(hex)
+        self.init(srgbRed: c.x, green: c.y, blue: c.z, alpha: 1)
+    }
+}
 extension Color {
     init(hex: UInt32) {
-        self.init(
-            .sRGB, red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255,
-            blue: Double(hex & 255) / 255)
+        let c = channels(hex)
+        self.init(.sRGB, red: c.x, green: c.y, blue: c.z)
     }
     static let shell = Color(hex: 0x101114)
-    static let desk = Color(hex: 0x15161A)
+    static let desk = Color(hex: Palette.desk)
     static let raised = Color(hex: 0x1D1F24)
     static let well = Color(hex: 0x0C0D10)
     static let bright = Color(hex: 0xF5F5F6)
     static let quiet = Color(hex: 0xA1A3AD)
     static let ghost = Color(hex: 0x7F828D)
     static let hair = Color.white.opacity(0.085)
-    static let lime = Color(hex: 0xD4FF71)
+    static let lime = Color(hex: Palette.lime)
     static let alert = Color(hex: 0xFF665F)
-    static func part(_ index: Int) -> Color { Color(hex: Spectrum.colors[max(0, index) % Spectrum.colors.count]) }
+    static func part(_ index: Int) -> Color { Color(hex: Spectrum.hex(index)) }
 }
 extension Track {
     var tint: Color { Color.part(color) }
@@ -41,9 +55,6 @@ extension View {
     }
     func subhead() -> some View {
         font(.ui(10.5, .semibold)).tracking(1.1).foregroundStyle(Color.quiet)
-    }
-    func hud(_ padding: CGFloat = 6) -> some View {
-        self.padding(padding).plate(Color.black.opacity(0.36), radius: 12, outline: Color.white.opacity(0.12))
     }
     func panelStyle(width: CGFloat) -> some View {
         self.padding(23).frame(width: width).background(Color.desk).foregroundStyle(Color.bright)
@@ -94,7 +105,7 @@ struct PartIcon: View {
                 let p = Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r)
                 if filled { context.fill(p, with: ink) } else { stroke(p) }
             }
-            if voice || patch.family == "Voices" {
+            if voice || patch.family == .voices {
                 round(8.7, 2, 6.6, 13, 3.3)
                 line([12, 18, 12, 22])
                 line([8.5, 22, 15.5, 22])
@@ -107,11 +118,11 @@ struct PartIcon: View {
                 return
             }
             switch patch.family {
-            case "Keyboards":
+            case .keyboards:
                 round(2, 4.4, 20, 15.2, 2.1)
                 for x: CGFloat in [6, 10, 14, 18] { line([x, 12, x, 19.5], 1.3) }
                 for x: CGFloat in [6, 10, 18] { round(x - 1.35, 5, 2.7, 8, 0.65, filled: true) }
-            case "Drum kits":
+            case .kits:
                 circle(2, 6.8, 20, 6.4)
                 line([2, 10, 2, 17])
                 line([22, 10, 22, 17])
@@ -123,7 +134,7 @@ struct PartIcon: View {
                 line([3.5, 12, 7, 19.1, 10.5, 13.4, 14, 20, 17, 13, 20, 18.3], 1.25)
                 line([4, 1.9, 10.5, 8.7])
                 line([19, 1.8, 13.9, 8.3])
-            case "Basses", "Synths":
+            case .basses, .synths:
                 var wave = Path()
                 wave.move(to: CGPoint(x: 1, y: 13))
                 wave.addCurve(
@@ -134,8 +145,8 @@ struct PartIcon: View {
                 wave.addCurve(
                     to: CGPoint(x: 23, y: 11), control1: CGPoint(x: 20, y: 18.5), control2: CGPoint(x: 19.2, y: 11))
                 stroke(wave, 2.1)
-                if patch.family == "Synths" { line([3, 5, 3, 3, 20, 3, 20, 5], 1.3) }
-            case "Strings", "Guitars & plucked":
+                if patch.family == .synths { line([3, 5, 3, 3, 20, 3, 20, 5], 1.3) }
+            case .strings, .plucked:
                 context.translateBy(x: 12, y: 12)
                 context.rotate(by: .degrees(39))
                 context.translateBy(x: -12, y: -12)
@@ -153,28 +164,28 @@ struct PartIcon: View {
                 stroke(p, 1.8)
                 line([12, 1, 12, 13], 2.2)
                 line([10.3, 1.4, 13.7, 1.4], 2)
-                if patch.family == "Strings" {
+                if patch.family == .strings {
                     line([10, 16, 14, 16])
                     line([4, 19, 21, 5], 1.25)
                 } else {
                     circle(10.25, 13, 3.5, 3.5, filled: true)
                     line([10, 19, 14, 19])
                 }
-            case "Mallets & bells":
+            case .mallets:
                 for i in 0..<4 {
                     let x = 2 + CGFloat(i) * 5.5
                     let y = 13 - CGFloat(i) * 3
                     round(x, y, 3.6, 21 - y, 1.4, filled: true)
                 }
                 line([3, 3, 9, 3, 9, 6, 14, 6], 1.4)
-            case "Percussion":
+            case .percussion:
                 circle(3, 3, 18, 18)
                 circle(7, 7, 10, 10)
                 for i in 0..<8 {
                     let a = CGFloat(i) * (.pi / 4)
                     circle(10.6 + cos(a) * 7, 10.6 + sin(a) * 7, 2.8, 2.8, filled: true)
                 }
-            default:
+            case .woodwinds, .brass, .voices:
                 context.translateBy(x: 12, y: 12)
                 context.rotate(by: .degrees(44))
                 context.translateBy(x: -12, y: -12)
@@ -192,15 +203,13 @@ struct ControlStyle: ButtonStyle {
     var active = false
     var selected: Color = .lime
     var base: Color = .quiet
-    var dim: Bool = false
     func makeBody(configuration: Configuration) -> some View {
-        InteractiveBody(configuration: configuration, active: active, selected: selected, base: base, dim: dim)
+        InteractiveBody(configuration: configuration, active: active, selected: selected, base: base)
     }
     private struct InteractiveBody: View {
         let configuration: Configuration
         let active: Bool
         let selected, base: Color
-        let dim: Bool
         @State var hover = false
         @Environment(\.isEnabled) var enabled
         var body: some View {
@@ -211,7 +220,7 @@ struct ControlStyle: ButtonStyle {
                         .fill(hover ? Color.white.opacity(configuration.isPressed ? 0.16 : 0.075) : Color.clear)
                 )
                 .contentShape(Rectangle()).onHover { hover = $0 }
-                .opacity(!enabled ? 0.32 : dim && !hover ? 0.65 : 1)
+                .opacity(enabled ? 1 : 0.32)
                 .scaleEffect(configuration.isPressed ? 0.94 : 1)
         }
     }
@@ -221,25 +230,23 @@ struct Glyph: View {
     var size: CGFloat
     var box: CGFloat
     var active: Bool
-    var color: Color
     var base: Color
     let action: () -> Void
     init(
         _ symbol: String, _ tip: String, size: CGFloat = 15, box: CGFloat = 30, active: Bool = false,
-        color: Color = .lime, base: Color = .quiet, action: @escaping () -> Void
+        base: Color = .quiet, action: @escaping () -> Void
     ) {
         self.symbol = symbol
         self.tip = tip
         self.size = size
         self.box = box
         self.active = active
-        self.color = color
         self.base = base
         self.action = action
     }
     var body: some View {
         Button(action: action) { Image(systemName: symbol).font(.ui(size, .medium)).frame(width: box, height: box) }
-            .buttonStyle(ControlStyle(active: active, selected: color, base: base)).help(tip)
+            .buttonStyle(ControlStyle(active: active, base: base)).help(tip)
             .accessibilityLabel(tip)
     }
 }
@@ -257,14 +264,15 @@ struct ThinRule: View {
     var body: some View { Rectangle().fill(Color.hair).frame(width: 1, height: h) }
 }
 struct Line: View {
-    var body: some View { Rectangle().fill(Color.hair).frame(height: 1) }
+    static let height: CGFloat = 1
+    var body: some View { Rectangle().fill(Color.hair).frame(height: Self.height) }
 }
 
 struct Fader: View {
     @Binding var value: Double
     var tint: Color = .lime
-    var range: ClosedRange<Double> = 0...1
-    var reset: Double = 0.75
+    var range: ClosedRange<Double>
+    var reset: Double
     var thumb: CGFloat = 8
     var center = false
     @State private var hovered = false

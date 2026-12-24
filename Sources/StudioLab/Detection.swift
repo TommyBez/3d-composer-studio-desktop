@@ -1,111 +1,114 @@
-import Accelerate
 import Foundation
+import LabSupport
 import Music
 
-extension Lab {
-    /// Regression baseline, previously used by the app. It listens for a
-    /// rise in RMS and therefore sees loudspeaker playback as ongoing sound.
-    private static func energyBaseline(_ x: [Float]) -> Int {
-        var noise: Float = 0.0016
-        var waiting = 0
-        var active = 0
-        var silence = 0
-        var heard = 0
-        var open = 0
-        for offset in stride(from: 0, to: x.count, by: 960) {
-            let frame = x[offset..<min(offset + 960, x.count)]
-            let level = vDSP.rootMeanSquare(frame)
-            let voice = level > max(0.0045, noise * 2.35)
-            if heard == 0 {
-                waiting += frame.count
-                if !voice || waiting < 3600 {
-                    noise += min(0.18, Float(frame.count) / 12000) * (min(level, 0.02) - noise)
-                }
-                active = voice ? active + frame.count : max(0, active - frame.count)
-                if active < 2304 { continue }
-                open += 1
-                heard = active + min(12000, waiting - active)
-            } else {
-                heard += frame.count
-            }
-            silence = voice ? 0 : silence + frame.count
-            if silence >= 30_720 || heard >= 48_000 * 30 {
-                heard = 0
-                active = 0
-                waiting = 0
-                silence = 0
-            }
-        }
-        return open
+/// Written by Benchmarks/detection.py prepare.
+private struct DetectionSet: Decodable {
+    struct Fixture: Decodable {
+        let name: String
+        /// Whether the commands are in this file. Without them the gate must stay closed.
+        let speech: Bool
+        /// Keep the native input and scores of this fixture for detection.py parity.
+        let parity: Bool
+    }
+    /// Start and end of each spoken command, in seconds.
+    let commands: [[Double]]
+    let fixtures: [Fixture]
+}
+
+private struct GateTrace {
+    var gate = SpeechGate()
+    var stream = [Float]()
+    var position = 0
+    var spans = [(start: Double, end: Double)]()
+
+    mutating func process(_ samples: [Float], probability: Float) throws {
+        position += samples.count
+        let packet = gate.process(samples, probability: probability, continuous: true)
+        stream += packet.data
+        guard packet.finished else { return }
+        let pcm = gate.finish()
+        guard stream == pcm else { throw StudioError.message("Command packets differ from capture.") }
+        stream.removeAll()
+        spans.append((Session.seconds(frames: position - pcm.count), Session.seconds(frames: position)))
     }
 
-    /// Simulate unaligned hardware buffers. Compare all streamed samples to
-    /// the captured phrase, including the first syllable, and save local
-    /// float test data for the independent ONNX parity check.
+    func score(_ expected: [[Double]]) -> (complete: Int, medianTail: Double) {
+        let pairs = zip(expected, spans)
+        let complete = pairs.filter { label, s in
+            s.start <= label[0] + 0.01 && s.start > label[0] - 0.65 && s.end >= label[1] - 0.01
+                && s.end < label[1] + 1.2
+        }
+        let tails = pairs.map { ($1.end - $0[1]) * 1000 }.sorted()
+        return (
+            complete.count, tails.isEmpty ? 0 : (tails[(tails.count - 1) / 2] + tails[tails.count / 2]) / 2
+        )
+    }
+}
+
+extension Lab {
     static func detection() throws {
         let dir = URL(fileURLWithPath: ".build/detection")
-        let reference = try String(contentsOf: dir.appendingPathComponent("boundaries.tsv"), encoding: .utf8)
-        let times = reference.split(separator: "\n").map { $0.split(separator: "\t").compactMap { Double($0) } }
-        var successful = true
-        for name in ["quiet", "music15", "music6", "music0", "instrumental", "vowels"] {
-            let samples = try Data(contentsOf: dir.appendingPathComponent(name + ".f32"))
+        func floats(_ name: String) throws -> [Float] {
+            try Data(contentsOf: dir.appendingPathComponent(name))
                 .withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-            let expected = name.hasPrefix("music") || name == "quiet" ? times : []
+        }
+        let set: DetectionSet = try readJSON(dir.appendingPathComponent("fixtures.json").path)
+        var successful = true
+        for fixture in set.fixtures {
+            let samples = try floats(fixture.name + ".f32")
+            let expected = fixture.speech ? set.commands : []
             let start = ContinuousClock.now
             let model = try SpeechActivity()
             let load = (ContinuousClock.now - start) / .milliseconds(1)
-            var gate = SpeechGate()
+            var trace = GateTrace()
             var scores = [Float]()
             var timings = [Double]()
-            var stream = [Float]()
             var offset = 0
             var index = 0
-            var position = 0
-            var spans = [(start: Double, end: Double)]()
-            let sizes = [480, 1024, 211, 256, 512, 1952, 863]
+            let bufferSizes = [480, 1024, 211, 256, 512, 1952, 863]
             while offset < samples.count {
-                let limit = min(samples.count, offset + sizes[index % sizes.count])
+                let limit = min(samples.count, offset + bufferSizes[index % bufferSizes.count])
                 let x = Array(samples[offset..<limit])
                 let tic = ContinuousClock.now
                 let packets = try model.consume(x)
                 if !packets.isEmpty { timings.append((ContinuousClock.now - tic) / .milliseconds(1)) }
                 for p in packets {
-                    position += p.samples.count
                     scores.append(p.probability)
-                    let packet = gate.process(p.samples, probability: p.probability, continuous: true)
-                    stream += packet.data
-                    if packet.finished {
-                        let pcm = gate.finish()
-                        guard stream == pcm else {
-                            throw StudioError.message("Command packets differ from capture.")
-                        }
-                        stream.removeAll()
-                        spans.append((Double(position - pcm.count) / 48000, Double(position) / 48000))
-                    }
+                    try trace.process(p.samples, probability: p.probability)
                 }
                 offset = limit
                 index += 1
             }
-            if name == "music6" {
-                var history = SpeechActivity.initialHistory
-                let input = SpeechActivity.decimate(Array(samples.prefix(position)), history: &history)
+            if fixture.parity {
+                var decimator = Decimator()
+                let input = decimator.push(Array(samples.prefix(trace.position)))
                 try input.withUnsafeBytes { try Data($0).write(to: dir.appendingPathComponent("native.pcm")) }
                 try scores.withUnsafeBytes { try Data($0).write(to: dir.appendingPathComponent("native.dat")) }
             }
-            let valid = zip(expected, spans)
-                .filter { label, s in
-                    s.start <= label[0] + 0.01 && s.start > label[0] - 0.65 && s.end >= label[1] - 0.01
-                        && s.end < label[1] + 1.2
-                }
-                .count
-            let tails = zip(expected, spans).map { ($1.end - $0[1]) * 1000 }.sorted()
-            let tail = tails.isEmpty ? 0 : (tails[(tails.count - 1) / 2] + tails[tails.count / 2]) / 2
-            let old = energyBaseline(samples)
-            let p99 = timings.sorted()[Int(Double(timings.count - 1) * 0.99)]
+            let (complete, tail) = trace.score(expected)
             print(
-                name, "rms starts", old, "silero", spans.count, "complete", valid, "expected", expected.count,
-                String(format: "end median %.1f ms p99 compute %.3f ms load %.1f ms", tail, p99, load))
-            if valid != expected.count || spans.count != expected.count || gate.speaking { successful = false }
+                fixture.name, "silero", trace.spans.count, "complete", complete, "expected", expected.count,
+                String(
+                    format: "end median %.1f ms p99 compute %.3f ms load %.1f ms", tail, Percentiles(timings)[99],
+                    load))
+            if complete != expected.count || trace.spans.count != expected.count || trace.gate.speaking {
+                successful = false
+            }
+            // Run the same gate on the original ONNX model, once detection.py reference has scored the fixture.
+            let reference = fixture.name + ".scores"
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(reference).path) {
+                var trace = GateTrace()
+                for (i, probability) in try floats(reference).enumerated() {
+                    let frame = (i * SpeechActivity.frame..<(i + 1) * SpeechActivity.frame)
+                        .clamped(to: samples.indices)
+                    try trace.process(Array(samples[frame]), probability: probability)
+                }
+                let (complete, tail) = trace.score(expected)
+                print(
+                    fixture.name, "onnx", trace.spans.count, "complete", complete, "expected", expected.count,
+                    String(format: "end median %.1f ms", tail))
+            }
         }
         guard successful else { throw StudioError.message("Some microphone commands were incomplete.") }
     }

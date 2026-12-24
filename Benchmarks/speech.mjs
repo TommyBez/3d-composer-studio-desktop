@@ -4,25 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const dir = '.build/speech'
 mkdirSync(dir, { recursive: true })
-const list = [
-  ['Alice','Aggiungi un basso elettrico sincopato.'],
-  ['Daniel','Add a sparkling arpeggio over the top.'],
-  ['Alice','Due battute di re minore settima, fa maggiore settima, poi sol.'],
-  ['Samantha','Switch to an organ with a Leslie and a phaser.'],
-  ['Alice','Togli la batteria, lascia il piano e alza il volume del basso.'],
-  ['Daniel','D minor seven for two bars, F major seven and then G.'],
-  ['Alice','Porta il tempo a centoventidue battiti al minuto.'],
-  ['Samantha','Make the bass line sound more live.'],
-  ['Alice','Vorrei cantarti la melodia.'],
-  ['Daniel','Put a kick on every beat, claps on two and four.'],
-  ['Alice','Registra la voce e aggiungi un coro.'],
-  ['Samantha','Mute only the tambourine for a moment.'],
-  ['Alice','Alza il riverbero sul violoncello.'],
-  ['Daniel','I want to sing a lead line.'],
-  ['Alice','Solo il basso.'],
-  ['Samantha','Bring the drums back in.'],
-  ['music',''],
-]
+// Recorded results refer to phrases by position. An empty phrase has no speech.
+const list = JSON.parse(readFileSync('Benchmarks/speech.json', 'utf8'))
 const file = dir+'/transcripts.jsonl'
 const mode = process.argv[2]
 const data = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s)) : []
@@ -32,13 +15,13 @@ const models = [
   ['openai/gpt-transcribe',24000],
   ['openai/gpt-live-transcribe',24000]
 ]
-function assemble(i,voice,phrase) {
+function assemble(i,{voice,phrase,music}) {
   const name=dir+'/'+i
-  if (voice!=='music') execFileSync('say',['-v',voice,'-r','175','-o',name+'.aiff',phrase])
+  if (phrase) execFileSync('say',['-v',voice,'-r','175','-o',name+'.aiff',phrase])
   for(const rate of [16000,24000]){
-    const voicePCM=voice==='music'?Buffer.alloc(rate*2*3):execFileSync('ffmpeg',['-v','error','-i',name+'.aiff','-ac','1','-ar',String(rate),'-f','s16le','pipe:1'])
+    const voicePCM=phrase?execFileSync('ffmpeg',['-v','error','-i',name+'.aiff','-ac','1','-ar',String(rate),'-f','s16le','pipe:1']):Buffer.alloc(rate*2*3)
     const pcm=Buffer.concat([Buffer.alloc(rate*0.25),voicePCM,Buffer.alloc(rate*0.45)])
-    if(i>7){
+    if(music){
       const midi=[50,53,57,60,65,57,53,57]
       for(let j=0;j<pcm.length/2;j++){
         const t=j/rate
@@ -84,8 +67,9 @@ async function transcribe(model,rate,pcm) {
     }
   })
 }
-for (const [i,[voice,phrase]] of list.entries()){
-  if (mode==='prepare') {assemble(i,voice,phrase);continue}
+for (const [i,entry] of list.entries()){
+  if (mode==='prepare') {assemble(i,entry);continue}
+  const {voice,phrase}=entry
   for(const [model,rate] of mode==='local'?[['whisper.cpp/large-v3-turbo-q5',16000]]:models) {
     if(data.some(r=>r.model===model&&r.i===i))continue
     if(mode==='cloud'&&data.filter(r=>r.model===model&&r.error).length>=2)continue

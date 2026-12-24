@@ -1,8 +1,9 @@
+use crate::abi::{ExpressionPoint, BEND_CENTS, POINTS, PRESSURE_PERCENT};
 use crate::math::cents;
 
 #[derive(Clone, Copy)]
 pub struct Gesture {
-    values: [[f32; 2]; 64],
+    values: [[f32; 2]; POINTS],
     count: usize,
     index: f32,
     increment: f32,
@@ -10,7 +11,7 @@ pub struct Gesture {
 impl Default for Gesture {
     fn default() -> Self {
         Self {
-            values: [[1., 1.]; 64],
+            values: [[1., 1.]; POINTS],
             count: 0,
             index: 0.,
             increment: 0.,
@@ -18,20 +19,24 @@ impl Default for Gesture {
     }
 }
 impl Gesture {
-    pub fn push(&mut self, pitch: f32, pressure: f32) {
-        if self.count < self.values.len() {
-            self.values[self.count] = [
-                cents(pitch.clamp(-200., 200.)),
-                (pressure / 100.).clamp(0., 1.4),
+    // Copy a curve that spans `elapsed` and `duration`, both in seconds. The
+    // score may retire its points while the voice still plays them.
+    pub fn new(points: &[ExpressionPoint], elapsed: f32, duration: f32, rate: f32) -> Self {
+        let mut gesture = Self {
+            count: points.len(),
+            ..Self::default()
+        };
+        for (value, point) in gesture.values.iter_mut().zip(points) {
+            *value = [
+                cents((point.cents as f32).clamp(-BEND_CENTS, BEND_CENTS)),
+                (point.pressure as f32).clamp(0., PRESSURE_PERCENT) / 100.,
             ];
-            self.count += 1;
         }
-    }
-    pub fn start(&mut self, elapsed: f32, duration: f32, rate: f32) {
-        let span = self.count.saturating_sub(1) as f32;
+        let span = points.len().saturating_sub(1) as f32;
         let per_second = span / (elapsed + duration).max(0.001);
-        self.increment = per_second / rate;
-        self.index = (elapsed * per_second).min(span);
+        gesture.increment = per_second / rate;
+        gesture.index = (elapsed * per_second).min(span);
+        gesture
     }
     pub fn present(&self) -> bool {
         self.count > 1

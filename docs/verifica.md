@@ -4,11 +4,11 @@ Prove del 24 dicembre 2026 su Mac M5, 32 GiB, macOS 27.2.1, uscita stereo a 48 k
 
 ## Prove di interazione
 
-- 47 test Rust in release e 37 test Swift, inclusi espressione, temporizzazione, recupero, formati ed esportazioni. Il controllo delle allocazioni copre il tratto Rust del rendering in tempo reale. I controlli di lint comprendono Clippy, swift-format, clang-format e ShellCheck.
-- [26 controlli del trasporto e dell'editor](../Benchmarks/results/check-controls.log) con eventi di puntatore e tastiera nella finestra. Inclusi Play durante il caricamento, annullamento, cambio di progetto, selezione sulla scena, apertura dell'editor con doppio clic, fader, mute, spostamento note, undo, redo e inserimento di testo italiano.
+- Test Rust in release e test Swift su espressione, temporizzazione, recupero, formati ed esportazioni. Il controllo delle allocazioni copre il tratto Rust del rendering in tempo reale. I controlli di lint comprendono Clippy, swift-format, clang-format e ShellCheck.
+- [Controlli del trasporto e dell'editor](../Benchmarks/results/check-controls.log) con eventi di puntatore e tastiera nella finestra. Inclusi Play durante il caricamento, annullamento, cambio di progetto, selezione sulla scena, apertura dell'editor con doppio clic, fader, mute, spostamento note, undo, redo e inserimento di testo italiano.
 - [Cattura di prova e tracce vocali](../Benchmarks/results/check-audio-check.log) con pacchetti sintetici, variazione della selezione durante il conteggio, pausa, recupero del segnale originale, cambio da 120 a 94 BPM e riapertura. [Disegno delle curve](../Benchmarks/results/check-input-check.log) con verifica della nota adiacente e dell'annullamento del gesto.
 - [Finestre](../Benchmarks/results/check-windows.log) a 1440 × 900 e 1100 × 700. Tutti i pannelli sono chiusi all'apertura, anche dopo New, cambio di progetto e ripristino. [Tre comandi vocali](../Benchmarks/results/window-final.log) in due lingue hanno attraversato il rilevatore, la rete, il compositore e la riproduzione della finestra di test.
-- I test della finestra usano un eseguibile dedicato e lo stesso codice dell'app. Il pacchetto di consegna è firmato ad hoc e verificato con `codesign` e [check_bundle.py](../Scripts/check_bundle.py). Il controllo confronta il digest del motore e le risorse con la build. Cerca percorsi privati, credenziali configurate, opzioni di test e stringhe della diagnostica rimossa.
+- I test della finestra usano un eseguibile dedicato e lo stesso codice dell'app. Il pacchetto di consegna è firmato ad hoc e verificato con `codesign` e [check_bundle.py](../Scripts/check_bundle.py). Il controllo confronta il digest del motore e le risorse con la build. Cerca percorsi privati, credenziali configurate e stringhe del codice di prova e del laboratorio.
 
 Ho compilato anche una seconda copia partendo dai soli sorgenti e dalle risorse del repository, in una cartella con spazi nel nome. La copia non includeva la cache `.build`, `dist`, il file `.env.local` o la versione web. Il controllo della firma, dei modelli, delle risorse e del collegamento al motore è riuscito anche su quella build.
 
@@ -90,6 +90,7 @@ make lint
 make verify
 make showcase
 .build/release/StudioLab verify-examples
+.build/release/StudioLab audio
 .build/release/StudioLab realtime
 .build/release/StudioLab deliveries
 .build/release/StudioLab balance
@@ -98,7 +99,7 @@ make showcase
 .build/release/StageLab 3024 1964 300
 .build/release/StageLab 3840 2160 240
 .build/release/StageLab 1920 1080 300 64
-.build/release/StageLab movie tour uhd
+.build/release/StageLab movie "After Hours" uhd
 (cd dist/Examples && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -132,6 +133,6 @@ python Benchmarks/pitch_parity.py
 python Benchmarks/vocal_effects.py
 ```
 
-Per ripetere la verifica di Silero rispetto all'originale usare il [file ONNX 16 kHz](https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/src/silero_vad/data/silero_vad_16k_op15.onnx) in `.build/research/silero-vad16.onnx`, quindi `python Benchmarks/detection.py reference` e `python Benchmarks/detection.py parity`. [convert_vad.py](../Scripts/convert_vad.py) e [convert_pitch.py](../Scripts/convert_pitch.py) registrano versioni e digest dei pesi di partenza. I modelli inclusi sono già convertiti.
+Per ripetere la verifica di Silero rispetto all'originale usare il [file ONNX 16 kHz](https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/src/silero_vad/data/silero_vad_16k_op15.onnx) in `.build/research/silero-vad16.onnx`, quindi `python Benchmarks/detection.py reference`, di nuovo `.build/release/StudioLab detection`, che applica il rilevatore dell'app anche a quei punteggi, e `python Benchmarks/detection.py parity`. [convert_vad.py](../Scripts/convert_vad.py) e [convert_pitch.py](../Scripts/convert_pitch.py) registrano versioni e digest dei pesi di partenza. I modelli inclusi sono già convertiti.
 
 I test `cloud`, `stream`, `rehearse`, `expression` e quelli che terminano con `-cost` usano davvero i servizi online. Le prove automatiche e la rigenerazione degli esempi li escludono. Per leggere selezione, costi e latenza delle prove effettuate, vedi [i confronti sui modelli](modelli.md).

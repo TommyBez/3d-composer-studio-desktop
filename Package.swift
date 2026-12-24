@@ -17,10 +17,11 @@ let package = Package(
             ]),
         .target(name: "Music", dependencies: ["CStudio"]),
         .target(name: "StageKit", dependencies: ["Music"]),
-        .executableTarget(name: "StageLab", dependencies: ["StageKit", "Music"]),
-        .executableTarget(name: "Orbita", dependencies: ["Music", "CStudio", "StageKit"]),
-        .executableTarget(name: "StudioLab", dependencies: ["Music", "CStudio"]),
-        .testTarget(name: "MusicTests", dependencies: ["Music", "CStudio"]),
+        .executableTarget(name: "StageLab", dependencies: ["LabSupport", "StageKit", "Music"]),
+        .executableTarget(name: "Orbita", dependencies: ["Music", "StageKit"]),
+        .target(name: "LabSupport", dependencies: ["Music"]),
+        .executableTarget(name: "StudioLab", dependencies: ["LabSupport", "Music"]),
+        .testTarget(name: "MusicTests", dependencies: ["Music"]),
     ],
     cxxLanguageStandard: .cxx17
 )

@@ -12,9 +12,9 @@ final class Keyboard {
     private var sustain = false
     private var batch = UUID()
     private var lastTime = Date.distantPast
-    init(studio: Studio) {
-        self.studio = studio
-        guard !studio.testing else { return }
+    init(studio: Studio) { self.studio = studio }
+    /// Listens to every MIDI source, now and whenever one is plugged in.
+    func open() {
         let status = MIDIClientCreateWithBlock("Orbita" as CFString, &client) { [weak self] notification in
             if notification.pointee.messageID == .msgSetupChanged {
                 Task { @MainActor in self?.connect() }
@@ -93,18 +93,17 @@ final class Keyboard {
             device.key(key, velocity: 0, instrument: n.sound)
             if n.armed {
                 let elapsed = current < n.beat ? current + song.beats - n.beat : current - n.beat
-                let snapped = studio.grid > 0 ? (n.beat / studio.grid).rounded() * studio.grid : n.beat
+                let snapped = TimeGrid(step: studio.grid).nearest(n.beat)
                 let at = snapped.truncatingRemainder(dividingBy: song.beats)
                 if Date().timeIntervalSince(lastTime) > 2 { batch = UUID() }
                 lastTime = Date()
-                studio.editTrack(n.track, "MIDI recording", group: batch.uuidString) { t in
-                    let note = Note(at, key, max(0.035, min(elapsed, song.beats)), n.velocity)
-                    t.notes.append(note)
-                    t.notes.sort(by: Note.order)
+                let note = Note(at, key, max(0.035, min(elapsed, song.beats)), n.velocity)
+                studio.editTrack(n.track, "MIDI recording", group: batch.uuidString) {
+                    $0.editNotes { $0.append(note) }
                 }
             }
         }
-        guard velocity > 0, let t = studio.track, !t.isAudio else { return }
+        guard velocity > 0, let t = studio.noteTrack else { return }
         notes[key] = (t.id, current, velocity, t.instrument, studio.recordMIDI && studio.playing)
         device.key(key, velocity: velocity, instrument: t.instrument, samples: t.samples)
     }

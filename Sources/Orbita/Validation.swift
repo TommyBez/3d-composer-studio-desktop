@@ -3,6 +3,9 @@
     import Music
     @preconcurrency import ScreenCaptureKit
 
+    extension Layout {
+        fileprivate var isBare: Bool { tracksHidden && !editorVisible && inspection == nil }
+    }
     /// App-owned windows only. This mode never opens the mic, connects a MIDI
     /// source, reads a previous session or touches a document outside the test folder.
     extension Application {
@@ -52,16 +55,16 @@
             }
             func shot(_ name: String) async throws {
                 try await Task.sleep(for: .milliseconds(360))
-                let frame = mainWindow!
-                frame.contentView?.layoutSubtreeIfNeeded()
+                let window = mainWindow!
+                window.contentView?.layoutSubtreeIfNeeded()
                 let windows = try await SCShareableContent.currentProcess.windows
-                guard let target = windows.first(where: { Int($0.windowID) == frame.windowNumber }) else {
+                guard let target = windows.first(where: { Int($0.windowID) == window.windowNumber }) else {
                     throw StudioError.message("Validation window is not on screen.")
                 }
                 let filter = SCContentFilter(desktopIndependentWindow: target)
                 let config = SCStreamConfiguration()
-                config.width = Int(frame.frame.width)
-                config.height = Int(frame.frame.height)
+                config.width = Int(window.frame.width)
+                config.height = Int(window.frame.height)
                 config.showsCursor = false
                 config.ignoreShadowsSingleWindow = true
                 config.ignoreGlobalClipSingleWindow = true
@@ -74,7 +77,7 @@
                 try png.write(to: folder.appendingPathComponent(name + ".png"))
                 print("Captured", name, config.width, config.height, "live frames", find(host)?.frameCount ?? 0)
             }
-            guard studio.tracksHidden && !studio.editorVisible && !studio.inspector && studio.panel == nil else {
+            guard studio.layout.isBare && studio.layout.panel == nil else {
                 throw StudioError.message("Every panel must start closed.")
             }
             if options.contains("--profile") {
@@ -103,8 +106,8 @@
                 try await shot("Controls")
                 return
             }
-            studio.tracksHidden = false
-            studio.reveal(.arrangement)
+            studio.layout.tracksHidden = false
+            studio.layout.reveal(.arrangement)
             try await shot("Studio")
             if options.contains("--fast") { return }
             studio.play()
@@ -114,43 +117,43 @@
             studio.inspect("keys")
             try await shot("Piano")
             studio.pause()
-            studio.tab = .mixer
+            studio.layout.tab = .mixer
             try await shot("Mixer")
-            studio.inspector = false
-            studio.editorHeight = 224
-            studio.tab = .arrangement
+            studio.layout.inspection = nil
+            studio.layout.editorHeight = 224
+            studio.layout.tab = .arrangement
             studio.seek(0)
             mainWindow.setFrame(
                 NSRect(x: mainWindow.frame.minX, y: mainWindow.frame.minY, width: 1100, height: 700), display: true)
             try await shot("Compact")
             studio.inspect("kit")
             try await shot("CompactMix")
-            studio.inspector = false
-            studio.panel = .instruments(nil)
+            studio.layout.inspection = nil
+            studio.layout.panel = .instruments(nil)
             try await Task.sleep(for: .milliseconds(440))
             try await shot("Instruments")
-            studio.panel = nil
+            studio.layout.panel = nil
             try await Task.sleep(for: .milliseconds(395))
-            studio.panel = .options
+            studio.layout.panel = .settings
             try await Task.sleep(for: .milliseconds(435))
             try await shot("Settings")
-            studio.panel = nil
+            studio.layout.panel = nil
             try await Task.sleep(for: .milliseconds(410))
-            studio.panel = .guide
+            studio.layout.panel = .guide
             try await Task.sleep(for: .milliseconds(425))
             try await shot("Guide")
-            studio.panel = nil
+            studio.layout.panel = nil
             try await Task.sleep(for: .milliseconds(400))
             studio.load(Session())
-            guard studio.tracksHidden && !studio.editorVisible && !studio.inspector && studio.panel == nil else {
+            guard studio.layout.isBare && studio.layout.panel == nil else {
                 throw StudioError.message("Project switch left a panel open.")
             }
             try await shot("Empty")
             studio.load(Sessions.opening, restored: true)
-            guard studio.tracksHidden && !studio.editorVisible && !studio.inspector && studio.panel == nil else {
+            guard studio.layout.isBare && studio.layout.panel == nil else {
                 throw StudioError.message("Recovered project left a panel open.")
             }
-            studio.lens.mode = 3
+            studio.lens.mode = .halo
             try await shot("Halo")
             print("Validated")
         }
@@ -160,7 +163,7 @@
         func click(_ x: CGFloat, _ y: CGFloat, count: Int = 1, drag: CGPoint? = nil, window: NSWindow? = nil)
             async throws
         {
-            guard let win = window ?? mainWindow, inspect else { return }
+            let win: NSWindow = window ?? mainWindow
             let height = win.frame.height
             func add(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ i: Int) {
                 let time = ProcessInfo.processInfo.systemUptime
@@ -182,61 +185,72 @@
                 }
             }
             add(.leftMouseUp, drag?.x ?? x, drag?.y ?? y, number + 10)
-            try await Task.sleep(for: .milliseconds(y > 680 ? (drag == nil ? 160 : 620) : 180))
+            try await Task.sleep(for: .milliseconds(drag == nil ? 180 : 620))
         }
+        private func click(_ control: String, inRowOf row: String? = nil) async throws {
+            let point = try await mainWindow.control(control, inRowOf: row)
+            try await click(point.x, point.y)
+        }
+        private func click(_ command: Command) async throws { try await click(command.hint()) }
         func testControls(shot: () async throws -> Void) async throws {
-            guard let win = mainWindow, inspect else { return }
+            let win = mainWindow!
             win.makeKey()
             func verify(_ condition: Bool, _ label: String) throws {
                 if !condition { throw StudioError.message("Control failed: \(label)") }
                 print("Passed", label)
             }
+            // Points on the stage, the faders and the piano roll, which have no labelled controls. They depend on
+            // Application.inspectionSize, the opening song, the camera, Layout.standardEditorHeight and the row height of
+            // ChannelList. openEditor makes the editor taller than that before the piano roll is used.
             try await click(236, 459)
             try verify(
-                studio.selected == "kit" && studio.tracksHidden && !studio.editorVisible && !studio.inspector,
+                studio.selected == "kit" && studio.layout.isBare,
                 "Select a drum on the stage without opening a panel")
             try await click(236, 459, count: 2)
             try verify(
-                studio.editorVisible && studio.tab == .piano && studio.selected == "kit",
+                studio.layout.isEditingNotes && studio.selected == "kit",
                 "Open a part by double-clicking its geometry")
-            studio.collapse()
-            studio.tab = .arrangement
-            studio.editorHeight = 254
+            studio.layout.collapse()
+            studio.layout.tab = .arrangement
+            studio.layout.editorHeight = Layout.standardEditorHeight
             studio.select("keys")
             try await Task.sleep(for: .milliseconds(220))
-            try await click(301, 32)
-            try verify(!studio.tracksHidden && !studio.editorVisible && !studio.inspector, "Open tracks alone")
-            try await click(332, 32)
-            try verify(studio.editorVisible && !studio.inspector, "Open arrangement")
-            try await click(362, 32)
-            try verify(studio.inspector, "Open inspector")
-            try await click(362, 32)
-            try verify(!studio.inspector, "Close inspector")
-            try await click(636, 33)
+            let names = studio.song.tracks.map(\.name)
+            try await click(.tracks)
+            try verify(
+                !studio.layout.tracksHidden && !studio.layout.editorVisible && studio.layout.inspection == nil,
+                "Open tracks alone")
+            try await click(.editor)
+            try verify(studio.layout.editorVisible && studio.layout.inspection == nil, "Open arrangement")
+            try await click(.inspector)
+            try verify(studio.layout.inspection != nil, "Open inspector")
+            try await click(.inspector)
+            try verify(studio.layout.inspection == nil, "Close inspector")
+            try await click("Play")
             try verify(studio.playing && (studio.device?.frame ?? 0) > 0, "Play")
-            try await click(681, 33)
+            try await click(.stop)
             try verify(!studio.playing && (studio.device?.frame ?? 1) == 0, "Stop + rewind")
-            try await click(757, 33)
+            try await click(.loop)
             try verify(!studio.loop, "Loop off")
-            try await click(220, 149)
+            try await click("Mute", inRowOf: names[0])
             try verify(studio.song.tracks[0].mute, "Mute electric piano")
-            try await click(110, 228)
+            try await click(names[1])
             try verify(studio.selected == "bass", "Select bass")
-            try await click(112, 302)
+            try await click(names[2])
             try verify(studio.selected == "kit", "Select drums")
             try await click(165, 252)
             let bass = studio.song.tracks[1].level
             try verify(abs(bass - 0.69) < 0.02, "Set bass level")
             try await click(140, 249, drag: CGPoint(x: 195, y: 249))
             try verify(studio.song.tracks[1].level > 0.85, "Drag bass fader")
-            try await click(221, 227)
+            try await click("Mute", inRowOf: names[1])
             try verify(studio.song.tracks[1].mute, "Mute bass")
             try await click(116, 411)
             try verify(studio.selected == "guitar" && studio.song.tracks[3].level < 0.4, "Set guitar level")
-            try await click(540, 668)
-            try verify(studio.tab == .mixer, "Mixer")
-            try await click(455, 665)
-            try verify(studio.tab == .piano, "Piano roll")
+            try await click("Mixer")
+            try verify(studio.layout.tab == .mixer, "Mixer")
+            try await click("Piano Roll")
+            try verify(studio.layout.tab == .piano, "Piano roll")
             try await shot()
             let initial = studio.track!.notes
             try await click(405, 682)
@@ -252,7 +266,7 @@
             try verify(studio.track!.notes.first { $0.id == id } == original, "Undo drag as one edit")
             studio.redo()
             try verify(studio.track!.notes.first { $0.id == id } == moved, "Redo drag")
-            try await click(737, 521)
+            try await click("Compose in English or Italian")
             try verify(win.firstResponder is NSTextView, "Focus composer")
             let command = "Porta il tempo a 122 BPM."
             if let field = win.firstResponder as? NSTextView {
@@ -270,7 +284,7 @@
                 NSApp.postEvent(esc, atStart: false)
             }
             try await Task.sleep(for: .milliseconds(250))
-            try verify(studio.tracksHidden && !studio.editorVisible && !studio.inspector, "Escape closes panels")
+            try verify(studio.layout.isBare, "Escape closes panels")
         }
     }
 
@@ -280,7 +294,6 @@
             /// system audio. Only --speech-check explicitly performs paid requests.
             private func testSpeech() async throws {
                 studio.load(Session())
-                let live = Microphone(studio, mode: .command)
                 var audio = [Float]()
                 for index in [0, 1, 2] {
                     let url = URL(fileURLWithPath: ".build/rehearsal/\(index).aiff")
@@ -290,33 +303,51 @@
                 let watch = Task { @MainActor [weak studio] in
                     var maxQueued = 0
                     while !Task.isCancelled {
-                        maxQueued = max(maxQueued, studio?.voiceQueue.count ?? 0)
+                        maxQueued = max(maxQueued, studio?.voice.queue.count ?? 0)
                         try? await Task.sleep(for: .milliseconds(45))
                     }
                     return maxQueued
                 }
-                try await live.simulate(audio)
+                // Every request of the rehearsal changes the score once.
+                let first = studio.revision
+                var completed: UInt64 { studio.revision - first }
+                try await speak(audio)
                 for _ in 0..<650 {
-                    if studio.completedTestCommands >= 3 || studio.notice?.error == true { break }
+                    if completed >= 3 || studio.notice?.error == true { break }
                     try await Task.sleep(for: .milliseconds(100))
                 }
                 watch.cancel()
                 let maxQueued = await watch.value
-                print("Completed", studio.completedTestCommands, "spoken edits")
+                print("Completed", completed, "spoken edits")
                 print("Peak queue", maxQueued, "playing", studio.playing, "frame", studio.device?.frame ?? 0)
                 if let message = studio.notice, message.error { throw StudioError.message(message.title) }
-                guard studio.completedTestCommands == 3, studio.song.bpm == 122, studio.playing,
+                guard completed == 3, studio.song.bpm == 122, studio.playing,
                     studio.song.tracks.count == 2, studio.song.tracks[0].rotary > 0,
                     studio.song.tracks[0].phaser > 0,
-                    studio.song.tracks[1].instrument.family == "Basses", studio.voiceQueue.isEmpty
+                    studio.song.tracks[1].instrument.family == .basses, studio.voice.queue.isEmpty
                 else {
                     throw StudioError.message("Unexpected result from simultaneous capture and composition.")
                 }
-                studio.cancelCommand()
-                guard
-                    studio.captureMode == nil && studio.microphone == nil && !studio.continuous && !studio.composing
-                else {
+                studio.voice.cancel()
+                guard !studio.voice.isActive && !studio.voice.continuous else {
                     throw StudioError.message("Cancel should end all speech activity.")
+                }
+            }
+            /// Feeds a controlled signal through the microphone's speech detector at the speed of speech.
+            private func speak(_ fixture: [Float]) async throws {
+                studio.voice.open(.command, handsFree: true)
+                let detector = try SpeechActivity()
+                let start = Date()
+                for index in stride(from: 0, to: fixture.count, by: 960) {
+                    guard studio.voice.captureMode == .command else {
+                        throw StudioError.message("Listening stopped before the end of the fixture.")
+                    }
+                    let stop = min(index + 960, fixture.count)
+                    for packet in try detector.consume(Array(fixture[index..<stop])) {
+                        studio.voice.receive(.speech(packet))
+                    }
+                    try await Task.sleep(
+                        for: .seconds(max(0, Session.seconds(frames: stop) - Date().timeIntervalSince(start))))
                 }
             }
         }
@@ -337,7 +368,7 @@
                 if mode == "Mixer64" {
                     var score = Sessions.opening
                     let originals = score.tracks
-                    for i in originals.count..<64 {
+                    for i in originals.count..<Session.maxTracks {
                         var track = originals[i % originals.count]
                         track.id = "part\(i)"
                         track.level *= 0.41
@@ -347,12 +378,12 @@
                     studio.play()
                 }
                 if mode != "Stage" {
-                    studio.tracksHidden = false
-                    studio.reveal(mode == "Console" ? .arrangement : .mixer)
+                    studio.layout.tracksHidden = false
+                    studio.layout.reveal(mode == "Console" ? .arrangement : .mixer)
                 }
                 if mode.hasPrefix("Mixer") { studio.inspect(studio.selected) }
                 if mode == "Mixer64" {
-                    studio.select("part63")
+                    studio.select(studio.song.tracks.last?.id)
                 }
                 try await Task.sleep(for: .milliseconds(850))
                 if mode == "Mixer64" {
@@ -408,10 +439,16 @@
         }
 
         func testRecording(shot: (String) async throws -> Void) async throws {
-            let path = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent(".build/evidence/Vowels.wav")
-            let pitches = [57, 60, 60, 62, 59, 57, 55, 59]
-            let positions: [Double] = [0, 1.5, 2, 2.75, 4, 5, 5.75, 7]
+            // StudioLab voice writes the phrase and the notes it sang.
+            struct Sung: Decodable {
+                let pitches: [Int]
+                let steps: [Double]
+            }
+            let evidence = URL(fileURLWithPath: ".build/evidence/Vowels")
+            let path = evidence.appendingPathExtension("wav")
+            let sung = try JSONDecoder()
+                .decode(Sung.self, from: Data(contentsOf: evidence.appendingPathExtension("json")))
+            let pitches = sung.pitches
             studio.load(Session())
             studio.importAudio(path)
             await studio.importJob?.value
@@ -419,19 +456,19 @@
                 throw StudioError.message("Missing imported audio.")
             }
             studio.inspect(vocal.id)
-            studio.tracksHidden = false
-            studio.reveal(.arrangement)
+            studio.layout.tracksHidden = false
+            studio.layout.reveal(.arrangement)
             studio.editTrack(vocal.id, "vocal effect") { $0.take?.style = .bright }
             studio.edit("tempo change") { $0.bpm = 94 }
             for n in 0..<8 {
                 studio.editTrack(vocal.id, "level", group: "trim") { $0.level = 0.63 + Double(n) * 0.02 }
             }
-            for _ in 0..<200 where studio.processingTakes { try await Task.sleep(for: .milliseconds(40)) }
-            guard !studio.processingTakes else { throw StudioError.message("The vocal effect never finished.") }
+            for _ in 0..<200 where studio.publisher.preparing { try await Task.sleep(for: .milliseconds(40)) }
+            guard !studio.publisher.preparing else { throw StudioError.message("The vocal effect never finished.") }
             studio.play()
             try await Task.sleep(for: .milliseconds(720))
             guard studio.monitor.position > 0,
-                (studio.device?.peak(64) ?? 0) > 0 || (studio.monitor.levels.first ?? 0) > 0
+                (studio.device?.masterPeaks().left ?? 0) > 0 || (studio.monitor.levels.first ?? 0) > 0
             else {
                 throw StudioError.message("Imported audio did not play.")
             }
@@ -440,8 +477,8 @@
             studio.extract(studio.song.tracks[0], as: .melody)
             await studio.importJob?.value
             guard studio.song.tracks.count == 2, studio.track?.notes.map(\.pitch) == pitches,
-                studio.track?.notes.map(\.at) == positions,
-                studio.song.tracks[0].take?.source == take.source, studio.tab == .piano
+                studio.track?.notes.map(\.at) == sung.steps,
+                studio.song.tracks[0].take?.source == take.source, studio.layout.tab == .piano
             else {
                 throw StudioError.message("Dry source, notes or timing lost during extraction.")
             }
@@ -454,7 +491,7 @@
             let file = try Project(studio.song).data()
             let session = try Project.decode(file)
             studio.load(session, restored: true, modified: true)
-            guard studio.dirty, !studio.editorVisible && studio.tracksHidden && !studio.inspector,
+            guard studio.dirty, studio.layout.isBare,
                 studio.song.tracks.last?.notes.map(\.pitch) == pitches
             else { throw StudioError.message("Session recovery failed.") }
             let first = Track(id: "lead", sound: "flute", color: 3)
@@ -462,10 +499,12 @@
             studio.load(Session(tracks: [first, second]))
             studio.inputCorrection = 0
             studio.loop = false
-            let live = Microphone(studio, mode: .melody)
             let preRoll = Int(studio.song.framesPerBeat * studio.song.meter.bar) + (studio.playback?.latency ?? 0)
-            try live.inspectRecording([Float](repeating: 0, count: 960))
-            guard live.countingIn, studio.captureMode == .melody else {
+            // Without hardware timestamps the count-in falls back to counting frames.
+            func record(_ samples: [Float]) { studio.voice.receive(.sound(samples, host: nil)) }
+            studio.voice.open(.melody)
+            record([Float](repeating: 0, count: 960))
+            guard studio.voice.isCountingIn, studio.voice.captureMode == .melody else {
                 throw StudioError.message("The count-in did not start.")
             }
             let previous = studio.song.bpm
@@ -474,22 +513,25 @@
                 throw StudioError.message("A recording changed tempo mid-take.")
             }
             studio.select(second.id)
-            try live.inspectRecording([Float](repeating: 0, count: preRoll - 960))
-            guard !live.countingIn else { throw StudioError.message("Recording did not start on the downbeat.") }
+            record([Float](repeating: 0, count: preRoll - 960))
+            guard !studio.voice.isCountingIn else {
+                throw StudioError.message("Recording did not start on the downbeat.")
+            }
             let dry = take.samples
             for i in stride(from: 0, to: dry.count, by: 4096) {
-                try live.inspectRecording(Array(dry[i..<min(dry.count, i + 4096)]))
+                record(Array(dry[i..<min(dry.count, i + 4096)]))
             }
             studio.pause()
-            await studio.speechJob?.value
-            guard studio.captureMode == nil, !studio.loop, studio.lastTake?.samples == take.samples,
+            await studio.voice.audioJob?.value
+            guard studio.voice.captureMode == nil, !studio.loop, studio.voice.lastTake?.samples == take.samples,
                 studio.song.tracks[0].notes.map(\.pitch) == pitches, studio.song.tracks[1].notes.isEmpty
             else {
                 throw StudioError.message("Recording lost the original instrument, pitches or audio during pause.")
             }
-            studio.recoverRecording()
-            await studio.speechJob?.value
-            guard studio.song.tracks.count == 3, studio.lastTake == nil, studio.track?.take?.source == take.source
+            studio.voice.recover()
+            await studio.voice.audioJob?.value
+            guard studio.song.tracks.count == 3, studio.voice.lastTake == nil,
+                studio.track?.take?.source == take.source
             else {
                 throw StudioError.message("Last take recovery did not restore the source audio.")
             }
@@ -504,6 +546,8 @@
     }
 
     extension Application {
+        /// The popover with ExpressionPanel, by its size: 432 points wide. The clicks in it depend on its padding,
+        /// its row of presets and the height of its graph.
         private var curveWindow: NSWindow? {
             NSApp.windows.first {
                 $0 !== mainWindow && $0.isVisible && (410...480).contains($0.frame.width) && $0.frame.height > 210
@@ -511,12 +555,11 @@
         }
         func testInputs(shot: (String) async throws -> Void) async throws {
             mainWindow.makeKey()
-            let board = Keyboard(studio: studio)
+            let board = studio.keyboard
             let part = Track(id: "lead", sound: "violin", color: 3)
             studio.load(Session(tracks: [part]))
             studio.snap = false
-            studio.recordMIDI = true
-            studio.play()
+            studio.startMIDIRecording()
             try await Task.sleep(for: .milliseconds(170))
             board.perform(62, velocity: 99)
             board.pedal(true)
@@ -544,7 +587,7 @@
             studio.selectedNotes = [notes[0].id]
             studio.openEditor(part.id)
             try await shot("Input")
-            try await click(1177, 884)
+            try await click("Edit pitch and pressure")
             try await shot("Curve")
             guard let panel = curveWindow else { throw StudioError.message("The expression graph did not open.") }
             print(

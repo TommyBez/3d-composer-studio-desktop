@@ -1,0 +1,19 @@
+[
+  {"voice": "Alice", "phrase": "Aggiungi un basso elettrico sincopato.", "music": false},
+  {"voice": "Daniel", "phrase": "Add a sparkling arpeggio over the top.", "music": false},
+  {"voice": "Alice", "phrase": "Due battute di re minore settima, fa maggiore settima, poi sol.", "music": false},
+  {"voice": "Samantha", "phrase": "Switch to an organ with a Leslie and a phaser.", "music": false},
+  {"voice": "Alice", "phrase": "Togli la batteria, lascia il piano e alza il volume del basso.", "music": false},
+  {"voice": "Daniel", "phrase": "D minor seven for two bars, F major seven and then G.", "music": false},
+  {"voice": "Alice", "phrase": "Porta il tempo a centoventidue battiti al minuto.", "music": false},
+  {"voice": "Samantha", "phrase": "Make the bass line sound more live.", "music": false},
+  {"voice": "Alice", "phrase": "Vorrei cantarti la melodia.", "music": true},
+  {"voice": "Daniel", "phrase": "Put a kick on every beat, claps on two and four.", "music": true},
+  {"voice": "Alice", "phrase": "Registra la voce e aggiungi un coro.", "music": true},
+  {"voice": "Samantha", "phrase": "Mute only the tambourine for a moment.", "music": true},
+  {"voice": "Alice", "phrase": "Alza il riverbero sul violoncello.", "music": true},
+  {"voice": "Daniel", "phrase": "I want to sing a lead line.", "music": true},
+  {"voice": "Alice", "phrase": "Solo il basso.", "music": true},
+  {"voice": "Samantha", "phrase": "Bring the drums back in.", "music": true},
+  {"voice": "music", "phrase": "", "music": true}
+]

@@ -1,8 +1,11 @@
 //! Single, double and free reeds. The bore decides which partials exist, the
 //! holes where they stop, and the reed how nasal the voice is: its resonances
 //! stay in place while the melody moves.
-use super::{hump, knee, mix, Air, Cast, Formant, Vibrato, Voicing, ENSEMBLE, NONE, SOLO, WIND};
-use crate::{Note, Sound};
+use super::{
+    formant, four, hump, knee, mix, part, Air, Cast, Vibrato, Voicing, ENSEMBLE, SOLO, WIND,
+};
+use crate::math::resonance;
+use crate::sound::Reed;
 
 const REED: Voicing = Voicing {
     level: SOLO,
@@ -52,17 +55,11 @@ fn even(k: f32) -> bool {
     (k as usize).is_multiple_of(2)
 }
 
-// Few resonances: the other four are never computed.
-const fn four(body: [Formant; 4]) -> [Formant; 8] {
-    let [a, b, c, d] = body;
-    [a, b, c, d, NONE, NONE, NONE, NONE]
-}
-
-pub fn voicing(n: &Note) -> Voicing {
-    match n.sound {
+pub fn voicing(sound: Reed) -> Voicing {
+    match sound {
         // A cylinder closed by the reed: the even partials are missing in the
         // low register, and come back in the upper one and above the holes.
-        Sound::Clarinet => Voicing {
+        Reed::Clarinet => Voicing {
             rise: 0.017,
             speak: 0.045,
             bright: (0.03, 0.95),
@@ -99,16 +96,16 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.9,
             body: four([
-                (1450., 3., 0.35, 0.12),
-                (3100., 3.5, 0.3, -0.15),
-                (240., 2., 0.15, -0.08),
-                (720., 3., 0.12, 0.1),
+                formant(1450., 3., 0.35, 0.12),
+                formant(3100., 3.5, 0.3, -0.15),
+                formant(240., 2., 0.15, -0.08),
+                formant(720., 3., 0.12, 0.1),
             ]),
             ..REED
         },
         // A narrow cone and two small blades. The fundamental is weaker than
         // the partials around 1 and 3 kHz.
-        Sound::Oboe => Voicing {
+        Reed::Oboe => Voicing {
             rise: 0.009,
             speak: 0.025,
             bright: (0.2, 1.),
@@ -132,15 +129,15 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.42,
             body: four([
-                (1080., 3.2, 1., 0.08),
-                (2950., 4.5, -0.9, -0.12),
-                (4700., 4., 0.3, 0.12),
-                (560., 3., 0.2, -0.06),
+                formant(1080., 3.2, 1., 0.08),
+                formant(2950., 4.5, -0.9, -0.12),
+                formant(4700., 4., 0.3, 0.12),
+                formant(560., 3., 0.2, -0.06),
             ]),
             ..REED
         },
         // An oboe a fifth lower with a bulb for a bell: darker and closed.
-        Sound::Englishhorn => Voicing {
+        Reed::Englishhorn => Voicing {
             rise: 0.015,
             tail: 0.2,
             speak: 0.042,
@@ -165,16 +162,16 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.42,
             body: four([
-                (640., 5., 0.8, -0.1),
-                (950., 4., 1., 0.1),
-                (2350., 4.5, -0.5, -0.12),
-                (3700., 4., 0.15, 0.1),
+                formant(640., 5., 0.8, -0.1),
+                formant(950., 4., 1., 0.1),
+                formant(2350., 4.5, -0.5, -0.12),
+                formant(3700., 4., 0.15, 0.1),
             ]),
             ..REED
         },
         // Two and a half metres of folded wood that always say "o", whatever
         // the note. The low ones have almost no fundamental.
-        Sound::Bassoon => Voicing {
+        Reed::Bassoon => Voicing {
             rise: 0.013,
             tail: 0.22,
             speak: 0.04,
@@ -205,14 +202,14 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.42,
             body: four([
-                (470., 4., 1.1, 0.08),
-                (1180., 4.5, -0.7, -0.12),
-                (2100., 4.5, 0.25, 0.12),
-                (230., 2.5, 0.15, 0.),
+                formant(470., 4., 1.1, 0.08),
+                formant(1180., 4.5, -0.7, -0.12),
+                formant(2100., 4.5, 0.25, 0.12),
+                formant(230., 2.5, 0.15, 0.),
             ]),
             ..REED
         },
-        Sound::Soprano => Voicing {
+        Reed::Soprano => Voicing {
             growl: 0.35,
             source: |_, f, hz| {
                 let low = 0.7 + 0.3 * (1. - knee(f, 700., 2.));
@@ -220,14 +217,14 @@ pub fn voicing(n: &Note) -> Voicing {
                 [low * knee(f, 1300., soft + 0.6), low * knee(f, 3100., 3.)]
             },
             body: four([
-                (1330., 3., 0.7, 0.08),
-                (2850., 3.5, 0.6, -0.12),
-                (740., 3., 0.35, -0.06),
-                (4600., 4., 0.25, 0.12),
+                formant(1330., 3., 0.7, 0.08),
+                formant(2850., 3.5, 0.6, -0.12),
+                formant(740., 3., 0.35, -0.06),
+                formant(4600., 4., 0.25, 0.12),
             ]),
             ..SAX
         },
-        Sound::Alto => Voicing {
+        Reed::Alto => Voicing {
             source: |_, f, _| {
                 let low = 0.6 + 0.4 * (1. - knee(f, 480., 2.));
                 [
@@ -236,15 +233,15 @@ pub fn voicing(n: &Note) -> Voicing {
                 ]
             },
             body: four([
-                (820., 3.2, 0.8, 0.08),
-                (1560., 3.5, 0.55, -0.12),
-                (3250., 3.5, 0.5, 0.14),
-                (430., 3., 0.35, -0.06),
+                formant(820., 3.2, 0.8, 0.08),
+                formant(1560., 3.5, 0.55, -0.12),
+                formant(3250., 3.5, 0.5, 0.14),
+                formant(430., 3., 0.35, -0.06),
             ]),
             ..SAX
         },
         // The breath is audible under the low notes, the reed over the high.
-        Sound::Tenor => Voicing {
+        Reed::Tenor => Voicing {
             rise: 0.015,
             tail: 0.23,
             speak: 0.052,
@@ -272,22 +269,22 @@ pub fn voicing(n: &Note) -> Voicing {
                 fade: 0.04,
                 puff: 1.3,
                 bands: [
-                    (520., 0.8, 0.6),
-                    (1500., 0.9, 0.8),
-                    (3400., 0.9, 0.6),
-                    (6500., 0.9, 0.3),
+                    resonance(520., 0.8, 0.6),
+                    resonance(1500., 0.9, 0.8),
+                    resonance(3400., 0.9, 0.6),
+                    resonance(6500., 0.9, 0.3),
                 ],
                 ..SAX.air
             },
             body: four([
-                (560., 3.2, 0.8, 0.07),
-                (1180., 3.5, 0.6, -0.12),
-                (2650., 3.5, 0.5, 0.14),
-                (300., 3., 0.35, -0.05),
+                formant(560., 3.2, 0.8, 0.07),
+                formant(1180., 3.5, 0.6, -0.12),
+                formant(2650., 3.5, 0.5, 0.14),
+                formant(300., 3., 0.35, -0.05),
             ]),
             ..SAX
         },
-        Sound::Baritone => Voicing {
+        Reed::Baritone => Voicing {
             level: SOLO * 1.1,
             rise: 0.014,
             tail: 0.22,
@@ -315,24 +312,24 @@ pub fn voicing(n: &Note) -> Voicing {
                 level: 0.036,
                 pulse: 0.9,
                 bands: [
-                    (380., 0.8, 0.6),
-                    (1100., 0.9, 0.8),
-                    (2600., 0.9, 0.6),
-                    (5500., 0.9, 0.3),
+                    resonance(380., 0.8, 0.6),
+                    resonance(1100., 0.9, 0.8),
+                    resonance(2600., 0.9, 0.6),
+                    resonance(5500., 0.9, 0.3),
                 ],
                 ..SAX.air
             },
             body: four([
-                (355., 3.2, 0.8, 0.05),
-                (860., 3.5, 0.7, -0.1),
-                (1950., 3.5, 0.5, 0.14),
-                (190., 3., 0.3, 0.),
+                formant(355., 3.2, 0.8, 0.05),
+                formant(860., 3.5, 0.7, -0.1),
+                formant(1950., 3.5, 0.5, 0.14),
+                formant(190., 3., 0.3, 0.),
             ]),
             ..SAX
         },
         // Apricot wood and a very wide reed: a cylinder, but played so softly
         // that it sings with a closed mouth. Every note is bent into place.
-        Sound::Duduk => Voicing {
+        Reed::Duduk => Voicing {
             rise: 0.034,
             tail: 0.3,
             speak: 0.09,
@@ -365,24 +362,24 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 1.2,
                 pulse: 0.5,
                 bands: [
-                    (480., 1., 0.9),
-                    (1150., 1.1, 0.8),
-                    (2600., 0.9, 0.4),
-                    (5000., 0.9, 0.15),
+                    resonance(480., 1., 0.9),
+                    resonance(1150., 1.1, 0.8),
+                    resonance(2600., 0.9, 0.4),
+                    resonance(5000., 0.9, 0.15),
                 ],
             },
             direct: 0.45,
             body: four([
-                (480., 3.5, 0.9, 0.06),
-                (1120., 4.5, 0.6, -0.1),
-                (2500., 4., 0.15, 0.1),
-                (260., 3., 0.3, -0.04),
+                formant(480., 3.5, 0.9, 0.06),
+                formant(1120., 4.5, 0.6, -0.1),
+                formant(2500., 4., 0.15, 0.1),
+                formant(260., 3., 0.3, -0.04),
             ]),
             ..REED
         },
         // The bag never stops: no dynamics and no tongue. A grace note cuts
         // each one, and a second reed beats slowly against the first.
-        Sound::Bagpipe => Voicing {
+        Reed::Bagpipe => Voicing {
             level: SOLO * 0.92,
             rise: 0.004,
             tail: 0.09,
@@ -410,7 +407,7 @@ pub fn voicing(n: &Note) -> Voicing {
                 delay: 0.3,
                 grow: 0.4,
             },
-            parts: &[(1., 0., 1., 0., 0.), (1., 4.5, 0.6, 0., 0.)],
+            parts: const { &[part(1., 0., 1., 0., 0.), part(1., 4.5, 0.6, 0., 0.)] },
             air: Air {
                 level: 0.016,
                 burst: 0.,
@@ -420,16 +417,16 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.4,
             body: four([
-                (930., 4., 0.8, 0.1),
-                (1750., 4.5, 1., -0.14),
-                (3300., 4.5, -0.8, 0.16),
-                (5400., 4., 0.3, -0.12),
+                formant(930., 4., 0.8, 0.1),
+                formant(1750., 4.5, 1., -0.14),
+                formant(3300., 4.5, -0.8, 0.16),
+                formant(5400., 4., 0.3, -0.12),
             ]),
             ..REED
         },
         // Draw reeds bent from below, and two hands that open and close in
         // front of them: the vibrato is of colour more than of pitch.
-        Sound::Harmonica => Voicing {
+        Reed::Harmonica => Voicing {
             rise: 0.012,
             tail: 0.15,
             speak: 0.03,
@@ -467,15 +464,15 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.4,
             body: four([
-                (1250., 2.6, 0.8, 0.08),
-                (2350., 3.2, 0.9, -0.12),
-                (3900., 3.5, 0.4, 0.14),
-                (620., 3., 0.35, -0.06),
+                formant(1250., 2.6, 0.8, 0.08),
+                formant(2350., 3.2, 0.9, -0.12),
+                formant(3900., 3.5, 0.4, 0.14),
+                formant(620., 3., 0.35, -0.06),
             ]),
             ..REED
         },
         // One plate of reeds in a plastic box, blown through a short pipe.
-        Sound::Melodica => Voicing {
+        Reed::Melodica => Voicing {
             level: ENSEMBLE * 1.2,
             rise: 0.014,
             tail: 0.12,
@@ -509,16 +506,16 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.55,
             body: four([
-                (780., 5., 0.7, 0.05),
-                (1650., 6., 0.6, -0.1),
-                (2900., 6., -0.5, 0.12),
-                (430., 5., 0.4, -0.05),
+                formant(780., 5., 0.7, 0.05),
+                formant(1650., 6., 0.6, -0.1),
+                formant(2900., 6., -0.5, 0.12),
+                formant(430., 5., 0.4, -0.05),
             ]),
             ..REED
         },
         // Three reeds for a key: one in tune, one sharp for the musette, one
         // an octave below. Their beating is wider for the higher notes.
-        Sound::Accordion => Voicing {
+        Reed::Accordion => Voicing {
             level: ENSEMBLE,
             rise: 0.013,
             tail: 0.14,
@@ -531,11 +528,13 @@ pub fn voicing(n: &Note) -> Voicing {
             swell: 0.2,
             sway: (1.2, 0.045),
             cast: Cast::Section,
-            parts: &[
-                (1., 0., 1., -0.3, 0.),
-                (1., 12.5, 0.8, 0.45, 0.),
-                (0.5, 1.5, 0.4, 0., 0.004),
-            ],
+            parts: const {
+                &[
+                    part(1., 0., 1., -0.3, 0.),
+                    part(1., 12.5, 0.8, 0.45, 0.),
+                    part(0.5, 1.5, 0.4, 0., 0.004),
+                ]
+            },
             source: |k, f, _| {
                 let low = 0.6 + 0.4 * (1. - knee(f, 600., 2.));
                 [
@@ -560,16 +559,16 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.55,
             body: four([
-                (640., 3.5, 0.45, 0.),
-                (1350., 3.5, 0.5, 0.),
-                (2700., 4., -0.5, 0.),
-                (4300., 4., 0.25, 0.),
+                formant(640., 3.5, 0.45, 0.),
+                formant(1350., 3.5, 0.5, 0.),
+                formant(2700., 4., -0.5, 0.),
+                formant(4300., 4., 0.25, 0.),
             ]),
             ..REED
         },
         // Two reeds exactly an octave apart, on zinc plates in a square box:
         // dry, sharp at the attack, then carried by the bellows.
-        _ => Voicing {
+        Reed::Bandoneon => Voicing {
             level: ENSEMBLE * 1.1,
             rise: 0.005,
             tail: 0.12,
@@ -582,7 +581,7 @@ pub fn voicing(n: &Note) -> Voicing {
             swell: 0.42,
             sway: (1., 0.05),
             cast: Cast::Section,
-            parts: &[(1., 0., 1., -0.22, 0.), (2., 0., 0.42, 0.3, 0.)],
+            parts: const { &[part(1., 0., 1., -0.22, 0.), part(2., 0., 0.42, 0.3, 0.)] },
             source: |k, f, _| {
                 let low = 0.45 + 0.55 * (1. - knee(f, 420., 2.));
                 [
@@ -607,10 +606,10 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             direct: 0.45,
             body: four([
-                (510., 4., 0.75, 0.),
-                (980., 4.5, 0.7, 0.),
-                (2150., 4.5, -0.5, 0.),
-                (3400., 4., 0.2, 0.),
+                formant(510., 4., 0.75, 0.),
+                formant(980., 4.5, 0.7, 0.),
+                formant(2150., 4.5, -0.5, 0.),
+                formant(3400., 4., 0.2, 0.),
             ]),
             ..REED
         },

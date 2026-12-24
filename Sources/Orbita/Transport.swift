@@ -1,19 +1,20 @@
 import Music
+import StageKit
 import SwiftUI
 
 struct ProjectTitle: View {
     @Bindable var studio: Studio
     var body: some View {
         Menu {
-            Button("Rename…") { studio.panel = .name }
+            Button("Rename…") { studio.layout.panel = .name }
             Divider()
-            Button("New Project") { studio.choose(Session()) }
-            Button("Open…") { studio.openProject() }
-            Button("Example Projects…") { studio.panel = .library }
+            Button(.newProject, studio)
+            Button(.open, studio)
+            Button("Example Projects…") { studio.layout.panel = .library }
             AudioImport(studio: studio, dismiss: {})
             Divider()
-            Button("Save") { studio.save() }
-            Button("Save As…") { studio.save(as: true) }
+            Button(.save, studio)
+            Button(.saveAs, studio)
         } label: {
             HStack(spacing: 8) {
                 Text(studio.song.title).font(.ui(14.5, .semibold)).lineLimit(1).minimumScaleFactor(0.90)
@@ -24,9 +25,10 @@ struct ProjectTitle: View {
         }
         .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
         .help(
-            studio.recoveryBlocked
+            studio.recovery.blocked
                 ? "Recovery unavailable · save your project manually"
-                : (studio.document?.path ?? (studio.saved ? "Automatic recovery enabled" : "Saving session…")))
+                : (studio.document?.path
+                    ?? (studio.recovery.saved ? "Automatic recovery enabled" : "Saving session…")))
     }
 }
 struct Timecode: View {
@@ -68,7 +70,7 @@ struct BPMField: View {
                 .onChanged { event in
                     if base == nil { base = studio.song.bpm }
                     let delta = (event.translation.width - event.translation.height) / 3
-                    let value = ((base ?? 100) + delta).rounded().clamped(30, 260)
+                    let value = ((base ?? 100) + delta).rounded().clamped(to: Session.tempoRange)
                     studio.edit("tempo", group: "bpm") { $0.bpm = value }
                 }
                 .onEnded { _ in base = nil }
@@ -93,7 +95,7 @@ struct BPMField: View {
                             set: { b in
                                 studio.edit("tempo", group: "bpm") { $0.bpm = b }
                                 text = b.short
-                            }), in: 30...260
+                            }), in: Session.tempoRange
                     )
                     .labelsHidden()
                     TextField("BPM", text: $text).textFieldStyle(.roundedBorder).onSubmit { commit() }
@@ -104,7 +106,8 @@ struct BPMField: View {
         }
     }
     private func commit() {
-        guard let value = Double(text.replacingOccurrences(of: ",", with: ".")), (30...260).contains(value) else {
+        guard let value = Double(text.replacingOccurrences(of: ",", with: ".")), Session.tempoRange.contains(value)
+        else {
             NSSound.beep()
             return
         }
@@ -113,6 +116,7 @@ struct BPMField: View {
     }
 }
 struct Transport: View {
+    static let height: CGFloat = 65
     @Bindable var studio: Studio
     let width: CGFloat
     let rail: CGFloat
@@ -129,33 +133,29 @@ struct Transport: View {
             .padding(.leading, compact ? 90 : 97).padding(.trailing, 10).frame(width: max(256, rail))
             ThinRule(h: 26)
             HStack(spacing: 2) {
-                Glyph("sidebar.left", "Tracks (T)", size: 15, box: 28, active: !studio.tracksHidden) {
-                    studio.tracksHidden.toggle()
-                }
+                Glyph("sidebar.left", .tracks, studio, size: 15, box: 28, active: !studio.layout.tracksHidden)
                 Glyph(
-                    "rectangle.bottomthird.inset.filled", "Editor (E)", size: 16, box: 28,
-                    active: studio.editorVisible
-                ) { studio.toggleEditor() }
-                Glyph("sidebar.right", "Inspector (I)", size: 15, box: 28, active: studio.inspector) {
-                    if studio.inspector { studio.inspector = false } else { studio.inspect(studio.selected) }
-                }
+                    "rectangle.bottomthird.inset.filled", .editor, studio, size: 16, box: 28,
+                    active: studio.layout.editorVisible)
+                Glyph(
+                    "sidebar.right", .inspector, studio, size: 15, box: 28, active: studio.layout.inspection != nil)
             }
             .padding(.leading, compact ? 8 : 13)
             if width > 1200 {
                 ThinRule().padding(.leading, 12)
                 HStack(spacing: 0) {
-                    Glyph("arrow.uturn.backward", "Undo (⌘Z)", size: 14, box: 29) { studio.undo() }
+                    Glyph("arrow.uturn.backward", Command.undo.hint(), size: 14, box: 29) { studio.undo() }
                         .disabled(!studio.canUndo)
-                    Glyph("arrow.uturn.forward", "Redo (⇧⌘Z)", size: 14, box: 29) { studio.redo() }
+                    Glyph("arrow.uturn.forward", Command.redo.hint(), size: 14, box: 29) { studio.redo() }
                         .disabled(!studio.canRedo)
                 }
                 .padding(.leading, 9)
             }
             Spacer(minLength: 5)
             HStack(spacing: compact ? 5 : 10) {
-                Glyph("backward.end.fill", "Return to start (Return)", size: 15, base: .bright) { studio.seek(0) }
+                Glyph("backward.end.fill", .rewind, studio, size: 15, base: .bright)
                 Button {
-                    studio.toggle()
+                    Command.play.run(studio)
                 } label: {
                     ZStack {
                         Circle().fill(Color.lime)
@@ -165,22 +165,15 @@ struct Transport: View {
                     }
                     .frame(width: 39, height: 39)
                 }
-                .buttonStyle(.plain).help("Play or pause (Space)")
+                .buttonStyle(.plain).help(Command.play.hint())
                 .accessibilityLabel(studio.transportActive ? "Pause" : "Play")
-                Glyph("stop.fill", "Stop and rewind (Shift Space)", size: 14, base: .bright) { studio.stop() }
+                Glyph("stop.fill", .stop, studio, size: 14, base: .bright)
                 Button {
-                    if studio.captureMode != nil {
-                        studio.microphone?.stop()
-                    } else if studio.recordMIDI {
-                        studio.keyboard?.releaseAll()
-                        studio.recordMIDI = false
-                    } else {
-                        record.toggle()
-                    }
+                    if !studio.stopRecording() { record.toggle() }
                 } label: {
                     ZStack {
                         Circle().strokeBorder(Color.alert, lineWidth: 1.55).frame(width: 18, height: 18)
-                        if studio.captureMode != nil || studio.recordMIDI {
+                        if studio.voice.captureMode != nil || studio.recordMIDI {
                             RoundedRectangle(cornerRadius: 2).fill(Color.alert).frame(width: 8, height: 8)
                         } else {
                             Circle().fill(Color.alert).frame(width: 9, height: 9)
@@ -188,11 +181,11 @@ struct Transport: View {
                     }
                     .frame(width: 26, height: 30)
                 }
-                .buttonStyle(ControlStyle()).help("Record a part (R)").accessibilityLabel("Record")
+                .buttonStyle(ControlStyle()).help(Command.record.hint()).accessibilityLabel("Record")
                 .popover(isPresented: $record, arrowEdge: .bottom) {
                     RecordPanel(studio: studio, dismiss: { record = false })
                 }
-                Glyph("repeat", "Loop (L)", size: 17, active: studio.loop) { studio.loop.toggle() }
+                Glyph("repeat", .loop, studio, size: 17, active: studio.loop)
             }
             HStack(spacing: compact ? 8 : 13) {
                 Timecode(studio: studio)
@@ -209,20 +202,22 @@ struct Transport: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("Time signature")
                 if !compact {
                     ThinRule(h: 17)
-                    Button(studio.song.key) { studio.panel = .harmony(studio.bar) }.font(.ui(14, .medium))
+                    Button(studio.song.key) { studio.layout.panel = .harmony(studio.bar) }.font(.ui(14, .medium))
                         .buttonStyle(.plain).frame(minWidth: 25).help("Harmony")
                 }
             }
             .padding(.horizontal, compact ? 10 : 14).frame(height: 37)
             .plate(Color.well, radius: 9, outline: Color.white.opacity(0.055)).padding(.leading, compact ? 12 : 20)
-            Glyph("metronome", "Metronome (K)", size: 16, active: studio.click) { studio.click.toggle() }
+            Glyph("metronome", .metronome, studio, size: 16, active: studio.click)
                 .padding(.leading, compact ? 4 : 9)
             Spacer(minLength: 6)
             HStack(spacing: compact ? 4 : 10) {
                 if width >= 1290 {
-                    Glyph("square.stack", "Projects and starting points", size: 16) { studio.panel = .library }
+                    Glyph("square.stack", "Projects and starting points", size: 16) {
+                        studio.layout.panel = .library
+                    }
                 }
-                Glyph("gearshape", "Settings (⌘,)", size: 16) { studio.panel = .options }
+                Glyph("gearshape", .settings, studio, size: 16)
                 Button {
                     export.toggle()
                 } label: {
@@ -241,7 +236,7 @@ struct Transport: View {
             }
             .padding(.trailing, compact ? 12 : 18)
         }
-        .padding(.top, 1).frame(height: 65).background(Color.desk)
+        .padding(.top, 1).frame(height: Self.height).background(Color.desk)
         .foregroundStyle(Color.bright)
     }
 }
@@ -255,22 +250,30 @@ struct AudioImport: View {
                 studio.importAudio()
             }
             Divider()
-            Button("Extract melody…") {
-                dismiss()
-                studio.importAudio(mode: .melody)
-            }
-            Button("Extract bass line…") {
-                dismiss()
-                studio.importAudio(mode: .bass)
-            }
-            Button("Extract chord rhythm…") {
-                dismiss()
-                studio.importAudio(mode: .rhythm)
+            ForEach(CaptureMode.extractions, id: \.mode) { mode, part in
+                Button("Extract \(part)…") {
+                    dismiss()
+                    studio.importAudio(mode: mode)
+                }
             }
         }
     }
 }
 
+extension CaptureMode {
+    static let extractions: [(mode: CaptureMode, part: String)] = [
+        (.melody, "melody"), (.bass, "bass line"), (.rhythm, "chord rhythm"),
+    ]
+    static let takes = extractions.map(\.mode) + [.vocal]
+    static let recordPanel: [CaptureMode] = [.vocal, .melody, .rhythm, .bass]
+    fileprivate var icon: String {
+        switch self {
+        case .vocal: "microphone"
+        case .rhythm: "rhythm.music.note"
+        case .command, .melody, .bass: "waveform"
+        }
+    }
+}
 struct RecordPanel: View {
     let studio: Studio
     let dismiss: () -> Void
@@ -282,17 +285,13 @@ struct RecordPanel: View {
             )
             .font(.ui(12)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             Line()
-            ForEach([CaptureMode.vocal, .melody, .rhythm, .bass], id: \.self) { mode in
+            ForEach(CaptureMode.recordPanel, id: \.self) { mode in
                 Button {
                     dismiss()
-                    studio.listen(mode)
+                    studio.voice.listen(mode)
                 } label: {
                     HStack {
-                        Image(
-                            systemName: mode == .vocal
-                                ? "microphone" : mode == .rhythm ? "rhythm.music.note" : "waveform"
-                        )
-                        .frame(width: 22)
+                        Image(systemName: mode.icon).frame(width: 22)
                         Text(mode.label)
                         Spacer()
                         Text(mode == .vocal ? "Audio" : "MIDI").font(.ui(10, .semibold))
@@ -305,8 +304,7 @@ struct RecordPanel: View {
             Line()
             Button {
                 dismiss()
-                studio.recordMIDI = true
-                studio.play()
+                studio.startMIDIRecording()
             } label: {
                 HStack {
                     Image(systemName: "pianokeys")
@@ -316,11 +314,11 @@ struct RecordPanel: View {
                 }
                 .padding(.horizontal, 7).frame(height: 27)
             }
-            .buttonStyle(ControlStyle(base: .bright)).disabled(studio.track == nil || studio.track?.isAudio == true)
-            if studio.lastTake != nil {
+            .buttonStyle(ControlStyle(base: .bright)).disabled(studio.noteTrack == nil)
+            if studio.voice.lastTake != nil {
                 Button {
                     dismiss()
-                    studio.recoverRecording()
+                    studio.voice.recover()
                 } label: {
                     HStack {
                         Image(systemName: "waveform")
@@ -329,7 +327,7 @@ struct RecordPanel: View {
                     }
                     .padding(.horizontal, 7).frame(height: 27)
                 }
-                .buttonStyle(ControlStyle(base: .bright)).disabled(studio.processingSpeech)
+                .buttonStyle(ControlStyle(base: .bright)).disabled(studio.voice.processing)
                 .help("Keep the previous sung performance as a separate audio track")
             }
             AudioImport(studio: studio, dismiss: dismiss)
@@ -371,26 +369,24 @@ struct ExportPanel: View {
             Line()
             if type == .movie {
                 Picker("Resolution", selection: $width) {
-                    Text("720p").tag(1280)
-                    Text("1080p").tag(1920)
-                    Text("4K").tag(3840)
+                    ForEach(Movie.sizes, id: \.width) { Text($0.label).tag($0.width) }
                 }
                 .pickerStyle(.segmented)
                 Picker("Frame rate", selection: $fps) {
-                    ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                    ForEach(Movie.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 .pickerStyle(.segmented)
             }
-            if type == .wave || type == .stems || type == .movie {
-                if type != .movie { Toggle("Seamless loop", isOn: $loop) }
-                Stepper(value: $loops, in: 1...64) {
+            if type.isRendered {
+                if !type.isAlwaysSeamless { Toggle("Seamless loop", isOn: $loop) }
+                Stepper(value: $loops, in: Bounce.passes) {
                     Text(
-                        "\(loops) \(loops==1 ? "pass":"passes") · \(String(format:"%.2f",Double(studio.song.frames*loops)/48000+(type != .movie && !loop ? 3:0))) s"
+                        "\(loops) \(loops==1 ? "pass":"passes") · \(String(format:"%.2f",duration)) s"
                     )
                     .monospacedDigit()
                 }
             }
-            if type == .wave || type == .movie {
+            if let ceiling = type.peakCeiling {
                 Picker("Loudness", selection: $target) {
                     Text("Keep mix").tag(Double?.none)
                     ForEach([-14, -16, -18, -23], id: \.self) { value in
@@ -399,7 +395,7 @@ struct ExportPanel: View {
                 }
                 if target != nil {
                     Text(
-                        "Peak ceiling \(type == .movie ? "−2":"−1") dBTP\(type == .movie ? " before encoding":"")."
+                        "Peak ceiling −\(Int(-ceiling)) dBTP\(type == .movie ? " before encoding":"")."
                     )
                     .font(.ui(11.5)).foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -408,14 +404,19 @@ struct ExportPanel: View {
             Text(detail).font(.ui(12)).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             Button {
                 dismiss()
-                studio.export(type, loops: loops, seamless: loop, width: width, fps: fps, target: target)
+                studio.export(type, loops: loops, seamless: seamless, width: width, fps: fps, target: target)
             } label: {
                 Text("Choose destination…").frame(maxWidth: .infinity)
             }
             .buttonStyle(MainAction())
-            .disabled(studio.exportProgress != nil || !studio.engineReady || studio.song.tracks.isEmpty)
+            .disabled(studio.exportJob.progress != nil || !studio.engineReady || studio.song.tracks.isEmpty)
         }
         .panelStyle(width: 313)
+    }
+    private var seamless: Bool { loop || type.isAlwaysSeamless }
+    private var duration: Double {
+        Session.seconds(frames: studio.song.frames * loops)
+            + Session.seconds(frames: Bounce.tail(seamless: seamless))
     }
     private var detail: String {
         switch type {

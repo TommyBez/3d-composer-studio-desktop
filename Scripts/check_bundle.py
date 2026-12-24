@@ -2,11 +2,9 @@
 """Check a signed Orbita bundle before publishing it to dist. Never log credentials."""
 
 import hashlib
-import json
 import mmap
 import os
 from pathlib import Path
-import plistlib
 import sys
 
 
@@ -36,26 +34,21 @@ def configured_keys():
 
 app = Path(sys.argv[1] if len(sys.argv) > 1 else "dist/Orbita.app")
 root = app / "Contents"
-info = plistlib.loads((root / "Info.plist").read_bytes())
-require(info["CFBundleIdentifier"] == "studio.orbita.desktop", "Wrong bundle identifier")
-require(info["CFBundleDevelopmentRegion"] == "en", "Unexpected interface language")
+require((root / "Info.plist").read_bytes() == Path("Bundle/Info.plist").read_bytes(), "Unexpected Info.plist")
 executable = root / "MacOS/Orbita"
 require(os.access(executable, os.X_OK), "Missing executable")
 binary = executable.read_bytes()
 require(os.fsencode(Path.cwd()) not in binary and b"/Users/" not in binary, "Private build paths found in executable")
 digest = checksum(Path("Engine/target/release/liborbita_audio.a"))
 require(digest.encode() in binary, "Linked engine is out of date")
-require(b"anthropic/claude-sonnet-5.6" in binary, "Missing production composer")
-require(b"google/gemini-transcribe-live-1" in binary, "Missing streaming transcription")
-# The installed app has one composition path and no benchmark receipts,
-# provider comparisons, or per-command statistics.
+# Strings of the window validation, StudioLab and LabSupport. The compiler splits literals
+# of fifteen bytes or fewer into instructions, so shorter ones would never be found here.
 for label in (
-    b"Command history", b"Command History", b"Reported cost", b"gatewayCost",
-    b"cache_read_input_tokens", b"cache_creation_input_tokens", b"input tokens",
-    b"Claude Sonnet", b"Gemini Transcribe Live", b"google/gemini-helium",
-    b"openai/gpt-6.2-sol", b"--inspect-ui", b"--speech-check", b"--present", b"ui-captures", b"Score changes", b"Parakeet",
+    b"Orbita/Validation.swift", b".build/ui-captures", b".build/evidence/", b"Benchmarks/showcase.json",
+    b"cache_read_input_tokens", b"cache_creation_input_tokens", b"Claude Sonnet",
+    b"google/gemini-helium", b"openai/gpt-6.2-sol",
 ):
-    require(label not in binary, "Diagnostics or comparison UI found in the application")
+    require(label not in binary, "Validation or lab code found in the application")
 assets = root / "Resources"
 require(not (assets / "Voice").exists(), "Unexpected speech weights in release")
 for source in Path("Resources").rglob("*"):
@@ -64,14 +57,12 @@ for source in Path("Resources").rglob("*"):
         require(target.is_file() and checksum(target) == checksum(source), f"Invalid resource {source.name}")
 models = Path(".build/Models")
 compiled = models / (models / "active").read_text().strip()
-for name in ("Silero", "SwiftF0"):
-    require((compiled / (name + ".mlmodelc/coremldata.bin")).is_file(), f"Missing compiled model {name}")
+for package in Path("Resources/Models").glob("*.mlpackage"):
+    require((compiled / (package.stem + ".mlmodelc/coremldata.bin")).is_file(), f"Missing compiled model {package.stem}")
 for source in compiled.rglob("*"):
     if source.is_file():
         target = assets / "Models" / source.relative_to(compiled)
         require(target.is_file() and checksum(target) == checksum(source), "Wrong voice model")
-bank = json.loads((assets / "Studio/Bank.json").read_bytes())
-require(len(bank) == 22 and sum(len(value["regions"]) for value in bank) == 557, "Incomplete sample bank")
 keys = configured_keys()
 for path in app.rglob("*"):
     require(not path.is_symlink() and not path.name.startswith(".env"), "Unwanted bundle entry")

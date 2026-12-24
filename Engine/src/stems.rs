@@ -1,23 +1,24 @@
 //! Synchronous offline multitrack tap. All parts go through the same
 //! transport, sidechain detector, bus compressor and stereo limiter once.
 //! Nothing is allocated for this tap in a real-time device.
+use crate::abi::{RATE, STEM_FRAMES};
 use crate::effects::Pair;
-use crate::BLOCK;
+use crate::master;
+use crate::math::BLOCK;
 
-pub const DELAY: usize = 288;
-pub const CAPACITY: usize = 4096;
+const DELAY: usize = master::latency(RATE);
 struct Lane {
     // The part before the common limiter, with its look-ahead delay.
     history: [Pair; BLOCK + DELAY],
     // Planar L, R. The host can stream a block to disk before the next render.
-    samples: [f32; CAPACITY * 2],
+    samples: [f32; STEM_FRAMES * 2],
 }
 pub struct Stems {
     tracks: Vec<Lane>,
     subtotal: [Pair; BLOCK],
-    wet: [f32; CAPACITY * 2],
-    pub bus_gain: [f32; BLOCK],
-    pub protection: [f32; BLOCK],
+    wet: [f32; STEM_FRAMES * 2],
+    bus_gain: [f32; BLOCK],
+    protection: [f32; BLOCK],
 }
 impl Stems {
     pub fn new(tracks: usize) -> Self {
@@ -25,11 +26,11 @@ impl Stems {
             tracks: (0..tracks)
                 .map(|_| Lane {
                     history: [[0.; 2]; BLOCK + DELAY],
-                    samples: [0.; CAPACITY * 2],
+                    samples: [0.; STEM_FRAMES * 2],
                 })
                 .collect(),
             subtotal: [[0.; 2]; BLOCK],
-            wet: [0.; CAPACITY * 2],
+            wet: [0.; STEM_FRAMES * 2],
             bus_gain: [1.; BLOCK],
             protection: [1.; BLOCK],
         }
@@ -39,7 +40,8 @@ impl Stems {
         self.tracks.len()
     }
 
-    pub fn clear_block(&mut self, n: usize) {
+    /// The block stays silent where the transport renders nothing.
+    pub fn begin(&mut self, n: usize) {
         for lane in self
             .tracks
             .iter_mut()
@@ -47,7 +49,7 @@ impl Stems {
             .chain([&mut self.wet])
         {
             lane[..n].fill(0.);
-            lane[CAPACITY..CAPACITY + n].fill(0.);
+            lane[STEM_FRAMES..STEM_FRAMES + n].fill(0.);
         }
     }
 
@@ -59,11 +61,11 @@ impl Stems {
         } else {
             return std::ptr::null();
         };
-        data[if right { CAPACITY } else { 0 }..].as_ptr()
+        data[if right { STEM_FRAMES } else { 0 }..].as_ptr()
     }
 
-    // Subtract the previous subtotal in the same order as the mix accumulator.
-    // Includes stereo position, ducking, insert FX and the smoothed fader.
+    // Call in the order in which the mix adds the parts to `dry`: each part is
+    // the difference from the running sum before it.
     pub fn record(&mut self, j: usize, dry: &[Pair]) {
         let strip = &mut self.tracks[j];
         for (i, &sample) in dry.iter().enumerate() {
@@ -71,6 +73,11 @@ impl Stems {
             strip.history[DELAY + i] = [sample[0] - previous[0], sample[1] - previous[1]];
             self.subtotal[i] = sample;
         }
+    }
+    /// The gain of the bus compressor and that of the limiter with the fade of
+    /// the transport, which the mix writes between `record` and `finish`.
+    pub fn gains(&mut self) -> (&mut [f32; BLOCK], &mut [f32; BLOCK]) {
+        (&mut self.bus_gain, &mut self.protection)
     }
     pub fn finish(&mut self, offset: usize, left: &[f32], right: &[f32]) {
         let n = left.len();
@@ -84,7 +91,7 @@ impl Stems {
                 let l = h[0] * self.protection[i];
                 let r = h[1] * self.protection[i];
                 t.samples[offset + i] = l;
-                t.samples[CAPACITY + offset + i] = r;
+                t.samples[STEM_FRAMES + offset + i] = r;
                 sum[i][0] += l as f64;
                 sum[i][1] += r as f64;
             }
@@ -94,7 +101,7 @@ impl Stems {
         // network. Include the last few rounding bits for a clean null test.
         for i in 0..n {
             self.wet[offset + i] = (left[i] as f64 - sum[i][0]) as f32;
-            self.wet[CAPACITY + offset + i] = (right[i] as f64 - sum[i][1]) as f32;
+            self.wet[STEM_FRAMES + offset + i] = (right[i] as f64 - sum[i][1]) as f32;
         }
     }
 }

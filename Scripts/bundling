@@ -1,0 +1,15 @@
+#!/bin/bash
+# Sourced by build-app and check-windows, from the repository root.
+
+# sign_app <app> <executable>: finish an app whose Info.plist and Resources are in place.
+sign_app() {
+    mkdir -p "$1/Contents/MacOS"
+    xcrun strip -S -x -no_code_signature_warning -o "$1/Contents/MacOS/Orbita" "$2"
+    codesign --force --sign - --timestamp=none "$1"
+    codesign --verify --deep --strict --verbose=2 "$1"
+}
+
+# discard <folder>: remove a staging folder made by mktemp under .build. Refuse any other path.
+discard() {
+    python3 -c 'from pathlib import Path; import shutil,sys; p=Path(sys.argv[1]); assert (p.parent, p.name.split(".")[0]) in ((Path(".build"),"bundle"), (Path(".build/inspection"),"runtime")) and p.suffix and not p.is_symlink(); shutil.rmtree(p)' "$1"
+}

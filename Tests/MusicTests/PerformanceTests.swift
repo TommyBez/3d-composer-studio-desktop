@@ -55,33 +55,46 @@ import Testing
     #expect(try Singing.analyze(pulses, rhythm: true).count == 4)
 }
 
-@Test func variableMicrophonePacketsRetainASRContinuity() throws {
-    let source = (0..<19_201).map { Float(sin(2 * Double.pi * 997 * Double($0) / 48000)) }
-    var a = SpeechActivity.initialHistory
-    let expected = SpeechActivity.decimate(source, history: &a)
-    var b = SpeechActivity.initialHistory
-    var actual = [Float]()
-    let sizes = [1, 3, 118, 1024, 211, 255, 480]
-    var pos = 0
-    var iteration = 0
-    while pos < source.count {
-        let end = min(source.count, pos + sizes[iteration % sizes.count])
-        actual += SpeechActivity.decimate(Array(source[pos..<end]), history: &b)
-        pos = end
-        iteration += 1
+@Test func thePacketSizeOfTheMicrophoneChangesNothing() throws {
+    let source = (0..<19_201).map { Float(0.3 * sin(2 * Double.pi * 997 * Double($0) / 48000)) }
+    /// Feeds `source` in uneven packets, some shorter than one output sample.
+    func packets(_ consume: ([Float]) throws -> Void) rethrows {
+        let sizes = [1, 3, 118, 1024, 211, 255, 480]
+        var pos = 0
+        var iteration = 0
+        while pos < source.count {
+            let end = min(source.count, pos + sizes[iteration % sizes.count])
+            try consume(Array(source[pos..<end]))
+            pos = end
+            iteration += 1
+        }
     }
-    #expect(actual.count == expected.count && a == b)
+    var whole = Decimator()
+    let expected = whole.push(source)
+    var uneven = Decimator()
+    var actual = [Float]()
+    packets { actual += uneven.push($0) }
+    #expect(actual.count == expected.count)
     #expect(zip(actual, expected).allSatisfy { abs($0 - $1) < 1e-5 })
-    let model = try SpeechActivity()
-    let silent = try model.consume([Float](repeating: 0, count: 12 * SpeechActivity.frame + 200))
-    #expect(silent.count == 12 && silent.allSatisfy { $0.probability < 0.55 })
-    let remainder = try model.consume([Float](repeating: 0, count: SpeechActivity.frame - 200))
-    #expect(remainder.count == 1 && remainder.first?.samples.count == SpeechActivity.frame)
+
+    let heard = try SpeechActivity().consume(source)
+    let detector = try SpeechActivity()
+    var pieces = [SpeechActivity.Packet]()
+    try packets { pieces += try detector.consume($0) }
+    #expect(
+        heard.flatMap(\.samples) == Array(source.prefix(source.count / SpeechActivity.frame * SpeechActivity.frame))
+    )
+    #expect(pieces.map(\.samples) == heard.map(\.samples))
+    #expect(pieces.map(\.probability) == heard.map(\.probability))
 }
 
-@Test func vocalEffectFollowsTheMelodyThroughLowFrequencyInterference() throws {
-    // Harmonic voice at A3 with a moving fundamental, a lower hum, and a
-    // short silent tail. Measure the actual 5 ms contour used by the shifter.
+@Test func silenceIsNotSpeech() throws {
+    let silent = try SpeechActivity().consume([Float](repeating: 0, count: 12 * SpeechActivity.frame))
+    #expect(silent.count == 12 && silent.allSatisfy { $0.probability < 0.55 })
+}
+
+@Test func aVocalEffectFollowsTheVoiceAndNotTheHumBelowIt() throws {
+    // A3 with vibrato and a strong second harmonic, over a hum at 88 Hz.
     var pcm = [Float](repeating: 0, count: 60000)
     var phase = 0.0
     for i in 0..<48000 {
@@ -90,11 +103,13 @@ import Testing
         let harmonics = 0.13 * sin(phase) + 0.21 * sin(2 * phase) + 0.115 * sin(3 * phase) + 0.06 * sin(4 * phase)
         pcm[i] = Float(harmonics + 0.052 * sin(2 * Double.pi * 88 * t))
     }
-    let hz = try Singing.contour(pcm)
-    #expect(hz.count == 251)
-    let middle = hz[12..<188]
-    #expect(middle.filter { (210...230).contains($0) }.count >= 169)
-    #expect(middle.contains { $0 > 222 })
-    #expect(middle.contains { $0 > 0 && $0 < 218 })
-    #expect(hz.suffix(24).allSatisfy { $0 == 0 })
+    func sung(_ style: VocalStyle) throws -> [Phrase.Tone] {
+        try Singing.analyze(Vocals.render(Recording(pcm, bpm: 120, style: style), in: Session()))
+    }
+    for (style, pitch) in [(VocalStyle.natural, 57), (.bright, 69), (.deep, 45)] {
+        #expect(try sung(style).map { Int($0.midi.rounded()) } == [pitch], "\(style)")
+    }
+    let curve = try #require(try sung(.natural).first?.expression).map(\.cents)
+    let held = curve.dropFirst(8).dropLast(8)
+    #expect(try #require(held.max()) - #require(held.min()) >= 8, "the vibrato is lost")
 }

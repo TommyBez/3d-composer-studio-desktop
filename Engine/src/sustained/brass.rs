@@ -1,8 +1,9 @@
 //! Lips and a flared tube. The bell holds back the low partials and lets the
 //! high ones out above a corner that depends on its size. A stronger breath
 //! steepens the wave inside the tube: loud brass is bright, not only louder.
-use super::{hump, Air, Cast, Vibrato, Voicing, BASS, ENSEMBLE, NONE, SOLO, WIND};
-use crate::{Note, Sound};
+use super::{formant, four, hump, part, Air, Cast, Vibrato, Voicing, BASS, ENSEMBLE, SOLO, WIND};
+use crate::math::resonance;
+use crate::sound::Brass;
 
 const HORN: Voicing = Voicing {
     level: SOLO,
@@ -26,10 +27,10 @@ const HORN: Voicing = Voicing {
         puff: 0.8,
         pulse: 0.6,
         bands: [
-            (500., 0.8, 0.8),
-            (1300., 0.8, 0.8),
-            (3000., 0.9, 0.5),
-            (6000., 0.9, 0.2),
+            resonance(500., 0.8, 0.8),
+            resonance(1300., 0.8, 0.8),
+            resonance(3000., 0.9, 0.5),
+            resonance(6000., 0.9, 0.2),
         ],
     },
     ..WIND
@@ -41,9 +42,9 @@ fn bell(f: f32, corner: f32, rise: f32, fall: f32) -> f32 {
     x.powf(rise) * (1. + x * x).powf(-0.5 * (rise + fall))
 }
 
-pub fn voicing(n: &Note) -> Voicing {
-    match n.sound {
-        Sound::Trumpet => Voicing {
+pub fn voicing(sound: Brass) -> Voicing {
+    match sound {
+        Brass::Trumpet => Voicing {
             source: |_, f, _| {
                 let cup = hump(f, 1250., 0.45, 0.5) * hump(f, 2400., 0.4, 0.35);
                 [
@@ -52,21 +53,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 ]
             },
             direct: 0.85,
-            body: [
-                (1180., 2.5, 0.3, -0.12),
-                (2350., 3., 0.3, 0.15),
-                (3500., 3., 0.2, -0.15),
-                (560., 2., 0.15, 0.1),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(1180., 2.5, 0.3, -0.12),
+                formant(2350., 3., 0.3, 0.15),
+                formant(3500., 3., 0.2, -0.15),
+                formant(560., 2., 0.15, 0.1),
+            ]),
             ..HORN
         },
         // A metal mute with its stem out closes the bell: the low partials
         // are trapped and a narrow band buzzes around the hole.
-        Sound::Mutedtrumpet => Voicing {
+        Brass::Mutedtrumpet => Voicing {
             bright: (0.2, 0.95),
             hold: (0.8, 0.3),
             source: |_, f, _| {
@@ -88,16 +85,12 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.45,
             },
             direct: 0.5,
-            body: [
-                (1820., 7., 0.9, 0.1),
-                (2480., 8., -0.6, -0.12),
-                (4250., 6., 0.5, 0.15),
-                (560., 5., 0.12, 0.),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(1820., 7., 0.9, 0.1),
+                formant(2480., 8., -0.6, -0.12),
+                formant(4250., 6., 0.5, 0.15),
+                formant(560., 5., 0.12, 0.),
+            ]),
             air: Air {
                 level: 0.02,
                 ..HORN.air
@@ -105,7 +98,7 @@ pub fn voicing(n: &Note) -> Voicing {
             ..HORN
         },
         // A conical tube and a deep cup: round, with a slower tongue.
-        Sound::Flugelhorn => Voicing {
+        Brass::Flugelhorn => Voicing {
             rise: 0.019,
             speak: 0.075,
             bright: (0.02, 0.8),
@@ -128,16 +121,12 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.4,
             },
             direct: 0.9,
-            body: [
-                (620., 2.2, 0.35, 0.1),
-                (1250., 3., 0.2, -0.12),
-                (330., 2., 0.2, -0.08),
-                (2200., 3., 0.1, 0.1),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(620., 2.2, 0.35, 0.1),
+                formant(1250., 3., 0.2, -0.12),
+                formant(330., 2., 0.2, -0.08),
+                formant(2200., 3., 0.1, 0.1),
+            ]),
             air: Air {
                 level: 0.014,
                 burst: 5.,
@@ -146,7 +135,7 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             ..HORN
         },
-        Sound::Trombone => Voicing {
+        Brass::Trombone => Voicing {
             rise: 0.017,
             tail: 0.24,
             speak: 0.06,
@@ -165,20 +154,16 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.5,
             },
             direct: 0.85,
-            body: [
-                (520., 2.4, 0.3, 0.08),
-                (1150., 3., 0.25, -0.12),
-                (1900., 3., 0.25, 0.14),
-                (250., 2., 0.15, -0.06),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(520., 2.4, 0.3, 0.08),
+                formant(1150., 3., 0.25, -0.12),
+                formant(1900., 3., 0.25, 0.14),
+                formant(250., 2., 0.15, -0.06),
+            ]),
             ..HORN
         },
         // Heard from behind, through the hand in the bell and off the wall.
-        Sound::Horn => Voicing {
+        Brass::Horn => Voicing {
             rise: 0.022,
             tail: 0.34,
             speak: 0.085,
@@ -203,16 +188,12 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.6,
             },
             direct: 0.6,
-            body: [
-                (340., 4., 0.5, -0.4),
-                (510., 5., -0.45, 0.45),
-                (740., 5., 0.4, -0.45),
-                (1150., 5., -0.3, 0.45),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(340., 4., 0.5, -0.4),
+                formant(510., 5., -0.45, 0.45),
+                formant(740., 5., 0.4, -0.45),
+                formant(1150., 5., -0.3, 0.45),
+            ]),
             air: Air {
                 level: 0.008,
                 burst: 5.,
@@ -221,7 +202,7 @@ pub fn voicing(n: &Note) -> Voicing {
             },
             ..HORN
         },
-        Sound::Tuba => Voicing {
+        Brass::Tuba => Voicing {
             level: BASS,
             rise: 0.021,
             tail: 0.26,
@@ -246,25 +227,21 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.5,
             },
             direct: 0.8,
-            body: [
-                (118., 2., 0.3, 0.),
-                (235., 2.4, 0.35, 0.08),
-                (430., 3., 0.25, -0.12),
-                (850., 3., 0.15, 0.12),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(118., 2., 0.3, 0.),
+                formant(235., 2.4, 0.35, 0.08),
+                formant(430., 3., 0.25, -0.12),
+                formant(850., 3., 0.15, 0.12),
+            ]),
             air: Air {
                 level: 0.012,
                 burst: 7.,
                 fade: 0.03,
                 bands: [
-                    (220., 0.8, 0.8),
-                    (600., 0.8, 0.8),
-                    (1500., 0.9, 0.4),
-                    (3500., 0.9, 0.15),
+                    resonance(220., 0.8, 0.8),
+                    resonance(600., 0.8, 0.8),
+                    resonance(1500., 0.9, 0.4),
+                    resonance(3500., 0.9, 0.15),
                 ],
                 ..HORN.air
             },
@@ -272,7 +249,7 @@ pub fn voicing(n: &Note) -> Voicing {
         },
         // Two trumpets, a saxophone's place and two trombones, one of them
         // an octave below. They punch together, never at the same instant.
-        _ => Voicing {
+        Brass::Brass => Voicing {
             level: ENSEMBLE * 1.15,
             rise: 0.008,
             tail: 0.24,
@@ -284,13 +261,15 @@ pub fn voicing(n: &Note) -> Voicing {
             slide: 0.045,
             swell: 0.3,
             cast: Cast::Section,
-            parts: &[
-                (1., 0., 1., -0.12, 0.),
-                (1., 7., 0.85, 0.6, 0.007),
-                (1., -8., 0.8, -0.65, 0.011),
-                (1., 3., 0.6, 0.35, 0.016),
-                (0.5, -3., 0.5, 0.15, 0.005),
-            ],
+            parts: const {
+                &[
+                    part(1., 0., 1., -0.12, 0.),
+                    part(1., 7., 0.85, 0.6, 0.007),
+                    part(1., -8., 0.8, -0.65, 0.011),
+                    part(1., 3., 0.6, 0.35, 0.016),
+                    part(0.5, -3., 0.5, 0.15, 0.005),
+                ]
+            },
             source: |_, f, _| {
                 let cup = hump(f, 1100., 0.7, 0.4) * hump(f, 2500., 0.5, 0.35);
                 [
@@ -307,16 +286,12 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.5,
             },
             direct: 0.85,
-            body: [
-                (620., 2.5, 0.25, 0.),
-                (1300., 3., 0.3, 0.),
-                (2500., 3., 0.3, 0.),
-                (3900., 3., 0.2, 0.),
-                NONE,
-                NONE,
-                NONE,
-                NONE,
-            ],
+            body: four([
+                formant(620., 2.5, 0.25, 0.),
+                formant(1300., 3., 0.3, 0.),
+                formant(2500., 3., 0.3, 0.),
+                formant(3900., 3., 0.2, 0.),
+            ]),
             ..HORN
         },
     }

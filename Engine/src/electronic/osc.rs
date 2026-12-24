@@ -1,5 +1,5 @@
 //! Band-limited oscillators and the filters behind them.
-use super::Key;
+use super::key::Key;
 use crate::math::{Chunk, Filter, Lowpass, CHUNK};
 use crate::simd::F4;
 use std::f32::consts::{PI, SQRT_2};
@@ -14,7 +14,6 @@ fn rest(a: F4) -> F4 {
     (far - F4::splat(4.) * near) * F4::splat(1. / 12.)
 }
 
-// One where x is positive, zero elsewhere.
 #[inline(always)]
 fn positive(x: F4) -> F4 {
     (x * F4::splat(1e9)).max(F4::splat(0.)).min(F4::splat(1.))
@@ -57,7 +56,6 @@ pub fn synced(p: F4, dx: F4, ratio: F4) -> F4 {
     phase + phase - one + restart + after - before
 }
 
-// Groups of four oscillators, each with its interval, level and position.
 pub struct Stack<const N: usize> {
     phases: [F4; N],
     ratios: [F4; N],
@@ -87,7 +85,6 @@ impl<const N: usize> Stack<N> {
         self.ratios[group] = ratios;
     }
 
-    // The wave receives the sample, the group, its phases and its steps.
     #[inline(always)]
     pub fn render(
         &mut self,

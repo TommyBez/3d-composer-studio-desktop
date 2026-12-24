@@ -1,7 +1,3 @@
-import Foundation
-
-/// Endpoint detection applies only to spoken commands. Sung and dry audio
-/// always run from the count-in to the end of the loop, rests included.
 package struct SpeechGate: Sendable {
     package struct Packet: Sendable {
         package var opening = false
@@ -9,6 +5,8 @@ package struct SpeechGate: Sendable {
         package var finished = false
         package var timedOut = false
     }
+    private static let onset = 2 * SpeechActivity.frame
+    private static let preroll = 14400  // 300 ms
     private var pcm = [Float]()
     private var active = 0, silence = 0, waiting = 0
     private var start: Int?
@@ -23,12 +21,12 @@ package struct SpeechGate: Sendable {
         if start == nil {
             waiting += input.count
             active = voice ? active + input.count : 0
-            if active >= 2 * SpeechActivity.frame {
-                start = max(0, pcm.count - active - 14400)
+            if active >= Self.onset {
+                start = max(0, pcm.count - active - Self.preroll)
                 packet.opening = true
             } else {
-                if pcm.count > 48000 { pcm = Array(pcm.suffix(19200)) }
-                if !continuous && waiting >= 12 * 48000 { packet.timedOut = true }
+                if pcm.count > Session.rate { pcm = Array(pcm.suffix(Self.preroll + Self.onset)) }
+                if !continuous && waiting >= 12 * Session.rate { packet.timedOut = true }
                 return packet
             }
         }
@@ -36,7 +34,7 @@ package struct SpeechGate: Sendable {
         packet.data = pcm[(packet.opening ? offset : before)...]
         silence = voice ? 0 : silence + input.count
         packet.finished =
-            silence >= (continuous ? 17 : 21) * SpeechActivity.frame || pcm.count - offset >= 48_000 * 30
+            silence >= (continuous ? 17 : 21) * SpeechActivity.frame || pcm.count - offset >= 30 * Session.rate
         return packet
     }
     package mutating func finish() -> [Float] {

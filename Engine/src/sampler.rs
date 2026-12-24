@@ -1,33 +1,27 @@
 //! All instrument data is immutable and shared between live and file renderers.
-use crate::{
-    mixer::{Event, Strip},
-    Gesture, Sound, SOUNDS,
-};
-const RATE: f32 = 48000.;
+use crate::abi::{SampleZone, ScoreEvent, StripSettings, BANK_RATE, RATE};
+use crate::gesture::Gesture;
+use crate::piece::Piece::{self, *};
+use crate::sound::{Sound, SOUNDS};
 const VOICES: usize = 48;
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Zone {
-    key: u32,
-    velocity: u32,
-    rr: u32,
-    offset: u32,
-    length: u32,
-    loop_at: u32,
-    cents: f32,
-}
 #[derive(Default)]
 pub struct Bank {
     slots: Vec<Option<Instrument>>,
 }
-pub struct Instrument {
-    zones: Vec<Zone>,
+struct Instrument {
+    zones: Vec<SampleZone>,
     left: Vec<f32>,
     right: Vec<f32>,
 }
 impl Bank {
-    pub fn insert(&mut self, slot: usize, left: &[f32], right: &[f32], zones: &[Zone]) -> bool {
+    pub fn insert(
+        &mut self,
+        slot: usize,
+        left: &[f32],
+        right: &[f32],
+        zones: &[SampleZone],
+    ) -> bool {
         if slot >= SOUNDS.len()
             || zones.is_empty()
             || zones.len() > 512
@@ -57,7 +51,7 @@ impl Bank {
     }
 }
 impl Instrument {
-    fn choose(&self, pitch: u32, velocity: u32, seed: u32, fixed: bool) -> Option<Zone> {
+    fn choose(&self, pitch: u32, velocity: u32, seed: u32, fixed: bool) -> Option<SampleZone> {
         let mut best = u32::MAX;
         let mut chosen = None;
         let mut matches = 0u32;
@@ -82,7 +76,7 @@ impl Instrument {
     }
 }
 struct Playing {
-    zone: Zone,
+    zone: SampleZone,
     gesture: Gesture,
     slot: usize,
     key: u32,
@@ -195,15 +189,15 @@ impl Sampler {
             Sound::Grand | Sound::House => ((key as f32 - 61.) * 0.014).clamp(-0.49, 0.49),
             Sound::Steel | Sound::Nylon => ((key as f32 - 59.) * 0.009).clamp(-0.17, 0.17),
             Sound::Pizzicato => ((59. - key as f32) * 0.012).clamp(-0.27, 0.27),
-            Sound::Acoustic => match key {
-                42 | 44 | 46 => -0.32,
-                49 => -0.39,
-                51 | 53 => 0.39,
-                41 => 0.42,
-                45 => 0.14,
-                48 => -0.18,
-                37 => -0.08,
-                38 => -0.04,
+            Sound::Acoustic => match Piece::exact(key) {
+                Some(Closed | Pedal | Open) => -0.32,
+                Some(Crash) => -0.39,
+                Some(Ride | Bell) => 0.39,
+                Some(LowTom) => 0.42,
+                Some(MidTom) => 0.14,
+                Some(HighTom) => -0.18,
+                Some(Rim) => -0.08,
+                Some(Snare) => -0.04,
                 _ => 0.,
             },
             _ => 0.,
@@ -214,49 +208,48 @@ impl Sampler {
     pub fn start(
         &mut self,
         bank: &Bank,
-        s: &Strip,
-        e: Event,
+        sound: Sound,
+        s: &StripSettings,
+        e: ScoreEvent,
         skip: u32,
         gesture: &Gesture,
     ) -> bool {
-        if !s.samples() {
+        if s.samples == 0 {
             return false;
         }
-        let sound = SOUNDS[s.sound as usize];
-        let slot = if sound == Sound::House {
-            Sound::Grand as usize
-        } else {
-            s.sound as usize
-        };
+        let slot = match sound {
+            Sound::House => Sound::Grand,
+            _ => sound,
+        } as usize;
         let Some(ins) = bank.get(slot) else {
             return false;
         };
-        let fixed = sound.is_kit() || matches!(sound, Sound::Tambourine | Sound::Shaker);
+        let fixed = !sound.pitched();
         let vel = (e.velocity * 127. + 44. * (s.touch - 0.5)).clamp(1., 127.) as u32;
         let Some(zone) = ins.choose(e.pitch, vel, e.seed.wrapping_add(self.take), fixed) else {
             return false;
         };
         self.take = self.take.wrapping_add(1);
-        if fixed && matches!(e.pitch, 42 | 44 | 46) {
+        if let Some(open) = sound.damps(e.pitch) {
             for v in &mut self.voices {
-                if v.key == 46 {
+                if v.key == open {
                     v.off(true);
                 }
             }
         }
-        let max_gate = zone.length as f32 * RATE / 44100.;
-        let step = (44100. / 48000.)
+        let max_gate = zone.length as f32 * RATE / BANK_RATE;
+        let step = (BANK_RATE as f64 / RATE as f64)
             * 2_f64.powf((e.pitch as f64 - zone.key as f64 - zone.cents as f64 * 0.01) / 12.);
         let position = 1. + skip as f64 * step;
         let length = if fixed { max_gate as u32 } else { e.length };
         let (amount, decay) = match sound {
-            Sound::Acoustic => match e.pitch {
-                36 => (1.14, 0.12),
-                38 => (1.025, 0.15),
-                42 | 44 => (0.36, 0.14),
-                46 => (0.27, 0.14),
-                49 | 51 | 53 => (0.36, 0.2),
-                37 => (0.59, 0.2),
+            Sound::Acoustic => match Piece::exact(e.pitch) {
+                Some(Kick) => (1.14, 0.12),
+                Some(Snare) => (1.025, 0.15),
+                Some(Closed | Pedal) => (0.36, 0.14),
+                Some(Open) => (0.27, 0.14),
+                Some(Crash | Ride | Bell) => (0.36, 0.2),
+                Some(Rim) => (0.59, 0.2),
                 _ => (0.72, 0.15),
             },
             Sound::Tambourine => (0.43, 0.1),
@@ -325,27 +318,4 @@ impl Sampler {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn mono_spot_placement_preserves_power_and_centre() {
-        for key in 0..=127 {
-            for sound in [
-                Sound::Grand,
-                Sound::Nylon,
-                Sound::Acoustic,
-                Sound::Pizzicato,
-            ] {
-                let [l, r] = Sampler::placement(sound, key);
-                assert!((l * l + r * r - 2.).abs() < 1e-5);
-                assert!((l + r) * 0.5 > 0.96);
-            }
-        }
-        assert_eq!(Sampler::placement(Sound::Acoustic, 36), [1., 1.]);
-        assert_eq!(Sampler::placement(Sound::Electric, 36), [1., 1.]);
-        let [lo, hi] = Sampler::placement(Sound::Grand, 48);
-        assert!(lo > hi);
-        let [lo, hi] = Sampler::placement(Sound::Grand, 84);
-        assert!(lo < hi);
-    }
-}
+mod tests;

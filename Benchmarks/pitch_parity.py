@@ -3,17 +3,20 @@ Use the same resampled input, independently of resampler quality.
 """
 
 from pathlib import Path
+import re
 import numpy as np
 from swift_f0 import SwiftF0
 
 root = Path(".build/vocadito")
+header = Path("Sources/CStudio/include/Voice.h").read_text()
+low, high = (float(re.search(rf"ORB_SUNG_{end} ([\d.]+)", header)[1]) for end in ("MIN", "MAX"))
 network = SwiftF0(threads=1,spin=False)
 output=[]
 for k in (root / "development.txt").read_text().split():
     f=root/"native"/("vocadito_"+k)
     x=np.fromfile(f.with_suffix(".f32"),dtype="<f4")
     native=np.fromfile(f.with_suffix(".f64"),dtype="<f8").reshape((-1,2))
-    ref=network.detect(x,16000,62,1200)
+    ref=network.detect(x,16000,low,high)
     assert len(ref.pitch_hz)==len(native)
     cents=np.abs(1200*np.log2(native[:,0]/ref.pitch_hz))
     output.append(np.column_stack((cents,native[:,1],ref.confidence)))

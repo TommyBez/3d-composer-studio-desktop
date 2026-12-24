@@ -1,35 +1,37 @@
 import Accelerate
+import CStudio
 import CoreML
 import Foundation
 import Synchronization
 
 /// Native inference for the SwiftF0 0.3.0 pitch tracker by Lars Nieradzik.
 /// Three log-frequency projections, one 16 ms hop, one monophonic pitch.
-/// The audio thread has no dependency on this type or its model lock.
 package enum VocalPitch {
     package struct Frame: Sendable {
         package var hz: Double
         package var confidence: Double
     }
+    private static let frame = 256  // 16 ms at 16 kHz
+    static let hop = frame * Decimator.factor
+    static let step = Session.seconds(frames: hop)
     private static let failure = StudioError.message("The pitch detector could not analyze this recording.")
     private static let current = Mutex<Model?>(nil)
     package static func track(_ pcm: [Float]) throws -> [Frame] {
         try infer16k(resample(pcm))
     }
     package static func resample(_ pcm: [Float]) throws -> [Float] {
-        guard (2048...28_800_000).contains(pcm.count) else { throw StudioError.message("Record a longer phrase.") }
-        let outCount = (pcm.count + 2) / 3
+        try Recording.requireAnalyzable(pcm)
+        let outCount = (pcm.count + Decimator.factor - 1) / Decimator.factor
         var signal = [Float](repeating: 0, count: outCount)
-        let filter = VoiceFilter.taps
+        let filter = Decimator.taps
         let radius = filter.count / 2
-        // Bounded scratch space for a ten-minute source.
         let block = 32_768
-        var local = [Float](repeating: 0, count: block * 3 + 2 * radius)
+        var local = [Float](repeating: 0, count: block * Decimator.factor + 2 * radius)
         for i in stride(from: 0, to: outCount, by: block) {
             try Task.checkCancellation()
             let n = min(block, outCount - i)
-            let first = i * 3 - radius
-            let end = first + n * 3 + 2 * radius
+            let first = i * Decimator.factor - radius
+            let end = first + n * Decimator.factor + 2 * radius
             let lower = max(0, first)
             let upper = min(end, pcm.count)
             local.withUnsafeMutableBufferPointer { dest in
@@ -40,7 +42,9 @@ package enum VocalPitch {
                 }
                 if upper < end { base.advanced(by: upper - first).update(repeating: 0, count: end - upper) }
                 signal.withUnsafeMutableBufferPointer { output in
-                    vDSP_desamp(base, 3, filter, output.baseAddress! + i, vDSP_Length(n), vDSP_Length(filter.count))
+                    vDSP_desamp(
+                        base, Decimator.factor, filter, output.baseAddress! + i, vDSP_Length(n),
+                        vDSP_Length(filter.count))
                 }
             }
         }
@@ -48,16 +52,17 @@ package enum VocalPitch {
     }
 
     package static func infer16k(_ signal: [Float]) throws -> [Frame] {
-        guard signal.count >= 256 && signal.count <= 9_600_000 else { throw failure }
-        let n = signal.count / 256
+        guard signal.count >= frame && signal.count <= Recording.maxFrames / Decimator.factor else { throw failure }
+        let n = signal.count / frame
         var result = [Frame]()
         result.reserveCapacity(n)
-        // The network sees seven neighboring hops. Overlap the inference
-        // windows, not the waveform. Each FFT has access to the full input.
-        for first in stride(from: 0, to: n, by: 496) {
+        // The network sees seven neighboring hops. Each window carries eight more on both sides.
+        let margin = 8
+        let step = 512 - 2 * margin
+        for first in stride(from: 0, to: n, by: step) {
             try Task.checkCancellation()
-            let end = min(n, first + 496)
-            let region = max(0, first - 8)..<min(n, end + 8)
+            let end = min(n, first + step)
+            let region = max(0, first - margin)..<min(n, end + margin)
             let readings = try autoreleasepool {
                 try current.withLock { value in
                     if value == nil { value = try Model() }
@@ -109,8 +114,8 @@ package enum VocalPitch {
             var magnitude = real
             var bands = [Float](repeating: 0, count: 128)
             var count = Int32(bands.count)
-            for (j, frame) in range.enumerated() {
-                let origin = frame * 256 - half
+            for (j, position) in range.enumerated() {
+                let origin = position * VocalPitch.frame - half
                 let a = max(0, origin)
                 let b = min(signal.count, origin + size)
                 real.withUnsafeMutableBufferPointer { rp in
@@ -185,8 +190,8 @@ package enum VocalPitch {
             let row = scores.strides[1].intValue
             let col = scores.strides[2].intValue
             let stride = certainty.strides.last!.intValue
-            let low = frequencies.firstIndex { $0 >= log(62.0) } ?? 0
-            let high = frequencies.lastIndex { $0 <= log(1200.0) } ?? 94
+            let low = frequencies.firstIndex { $0 >= log(ORB_SUNG_MIN) } ?? 0
+            let high = frequencies.lastIndex { $0 <= log(ORB_SUNG_MAX) } ?? 94
             return scores.withUnsafeBufferPointer(ofType: Float.self) { logits in
                 certainty.withUnsafeBufferPointer(ofType: Float.self) { c in
                     var frames = [Frame]()
@@ -209,8 +214,8 @@ package enum VocalPitch {
                             total += p
                             sum += p * frequencies[j]
                         }
-                        let start = (range.lowerBound + i) * 256
-                        let silent = !signal[start..<(start + 256)].contains { abs($0) >= 0.001 }
+                        let start = (range.lowerBound + i) * VocalPitch.frame
+                        let silent = !signal[start..<(start + VocalPitch.frame)].contains { abs($0) >= 0.001 }
                         let confidence = silent || winner < low || winner > high ? 0 : Double(c[i * stride])
                         frames.append(Frame(hz: exp(sum / total), confidence: confidence))
                     }

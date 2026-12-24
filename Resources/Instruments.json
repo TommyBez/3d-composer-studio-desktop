@@ -9,7 +9,8 @@
       "range": [
         21,
         108
-      ]
+      ],
+      "samples": "piano"
     },
     {
       "id": "house",
@@ -20,7 +21,8 @@
       "range": [
         21,
         108
-      ]
+      ],
+      "samples": "piano"
     },
     {
       "id": "rhodes",
@@ -42,7 +44,8 @@
       "range": [
         24,
         60
-      ]
+      ],
+      "samples": "electric"
     },
     {
       "id": "pluck",
@@ -108,7 +111,8 @@
       "range": [
         28,
         100
-      ]
+      ],
+      "samples": "strings"
     },
     {
       "id": "saw",
@@ -141,7 +145,8 @@
       "range": [
         60,
         96
-      ]
+      ],
+      "samples": "flute"
     },
     {
       "id": "analog",
@@ -170,7 +175,8 @@
       "index": 15,
       "name": "Acoustic kit",
       "family": "Drum kits",
-      "gm": 0
+      "gm": 0,
+      "samples": "live"
     },
     {
       "id": "machine",
@@ -187,7 +193,8 @@
       "gm": 0,
       "hits": [
         54
-      ]
+      ],
+      "samples": "tamb"
     },
     {
       "id": "shaker",
@@ -197,7 +204,8 @@
       "gm": 0,
       "hits": [
         70
-      ]
+      ],
+      "samples": "shaker"
     },
     {
       "id": "nylon",
@@ -208,7 +216,8 @@
       "range": [
         40,
         88
-      ]
+      ],
+      "samples": "nylon"
     },
     {
       "id": "steel",
@@ -219,7 +228,8 @@
       "range": [
         40,
         88
-      ]
+      ],
+      "samples": "steel"
     },
     {
       "id": "twelve",
@@ -318,7 +328,8 @@
       "range": [
         24,
         103
-      ]
+      ],
+      "samples": "harp"
     },
     {
       "id": "sitar",
@@ -373,7 +384,8 @@
       "range": [
         28,
         96
-      ]
+      ],
+      "samples": "pizzicato"
     },
     {
       "id": "harpsichord",
@@ -450,7 +462,8 @@
       "range": [
         24,
         62
-      ]
+      ],
+      "samples": "upright"
     },
     {
       "id": "pick",
@@ -461,7 +474,8 @@
       "range": [
         24,
         62
-      ]
+      ],
+      "samples": "pick"
     },
     {
       "id": "fretless",
@@ -516,7 +530,8 @@
       "range": [
         48,
         96
-      ]
+      ],
+      "samples": "vibraphone"
     },
     {
       "id": "xylophone",
@@ -604,7 +619,8 @@
       "range": [
         55,
         100
-      ]
+      ],
+      "samples": "violin"
     },
     {
       "id": "viola",
@@ -615,7 +631,8 @@
       "range": [
         48,
         88
-      ]
+      ],
+      "samples": "viola"
     },
     {
       "id": "cello",
@@ -626,7 +643,8 @@
       "range": [
         36,
         76
-      ]
+      ],
+      "samples": "cello"
     },
     {
       "id": "contrabass",
@@ -670,7 +688,8 @@
       "range": [
         52,
         87
-      ]
+      ],
+      "samples": "trumpet"
     },
     {
       "id": "mutedtrumpet",
@@ -714,7 +733,8 @@
       "range": [
         34,
         77
-      ]
+      ],
+      "samples": "horn"
     },
     {
       "id": "tuba",
@@ -813,7 +833,8 @@
       "range": [
         50,
         91
-      ]
+      ],
+      "samples": "clarinet"
     },
     {
       "id": "oboe",
@@ -824,7 +845,8 @@
       "range": [
         58,
         91
-      ]
+      ],
+      "samples": "oboe"
     },
     {
       "id": "englishhorn",
@@ -879,7 +901,8 @@
       "range": [
         44,
         76
-      ]
+      ],
+      "samples": "tenor"
     },
     {
       "id": "baritone",
@@ -1507,22 +1530,64 @@
       ]
     }
   ],
-  "drumNames": {
-    "36": "Kick",
-    "37": "Rim",
-    "38": "Snare",
-    "39": "Clap",
-    "41": "Tom",
-    "42": "Hi-hat",
-    "44": "Pedal",
-    "45": "Mid tom",
-    "46": "Open",
-    "48": "High tom",
-    "49": "Crash",
-    "51": "Ride",
-    "53": "Ride bell",
-    "56": "Cowbell"
-  },
+  "kit": [
+    {
+      "key": 49,
+      "name": "Crash"
+    },
+    {
+      "key": 51,
+      "name": "Ride"
+    },
+    {
+      "key": 53,
+      "name": "Ride bell"
+    },
+    {
+      "key": 46,
+      "name": "Open"
+    },
+    {
+      "key": 42,
+      "name": "Hi-hat"
+    },
+    {
+      "key": 44,
+      "name": "Pedal"
+    },
+    {
+      "key": 56,
+      "name": "Cowbell"
+    },
+    {
+      "key": 48,
+      "name": "High tom"
+    },
+    {
+      "key": 45,
+      "name": "Mid tom"
+    },
+    {
+      "key": 41,
+      "name": "Tom"
+    },
+    {
+      "key": 39,
+      "name": "Clap"
+    },
+    {
+      "key": 38,
+      "name": "Snare"
+    },
+    {
+      "key": 37,
+      "name": "Rim"
+    },
+    {
+      "key": 36,
+      "name": "Kick"
+    }
+  ],
   "standardHit": {
     "31": 39,
     "82": 70,

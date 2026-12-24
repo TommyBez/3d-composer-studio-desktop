@@ -22,3 +22,21 @@ import Testing
     try Project(recovered.session).write(to: file)
     #expect(try Project.open(file).project.recoveryModified == nil)
 }
+
+@Test func aFailedWriteLeavesTheOriginalAlone() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("mix.wav")
+    try Data([1]).write(to: file)
+    #expect(throws: CancellationError.self) {
+        try OutputFile.replacing(file) {
+            try Data([2]).write(to: $0)
+            throw CancellationError()
+        }
+    }
+    #expect(try Data(contentsOf: file) == Data([1]))
+    try OutputFile.replacing(file) { try Data([3]).write(to: $0) }
+    #expect(try Data(contentsOf: file) == Data([3]))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["mix.wav"])
+}

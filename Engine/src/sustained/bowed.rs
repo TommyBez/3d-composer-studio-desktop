@@ -2,8 +2,9 @@
 //! period, which is a saw at the bridge. The bridge and the box do the rest:
 //! their modes scale with the size of the instrument, so a vibrato moves the
 //! partials through them and every note has a colour of its own.
-use super::{grain, hump, knee, Air, Vibrato, Voicing, BASS, SOLO, WIND};
-use crate::{Note, Sound};
+use super::{formant, grain, hump, knee, part, Air, Vibrato, Voicing, BASS, SOLO, WIND};
+use crate::math::resonance;
+use crate::sound::Bowed;
 
 const BOW: Voicing = Voicing {
     rise: 0.024,
@@ -25,18 +26,18 @@ const BOW: Voicing = Voicing {
         puff: 0.6,
         pulse: 0.7,
         bands: [
-            (900., 0.8, 0.5),
-            (2300., 0.8, 0.8),
-            (4600., 0.9, 0.8),
-            (8200., 0.9, 0.5),
+            resonance(900., 0.8, 0.5),
+            resonance(2300., 0.8, 0.8),
+            resonance(4600., 0.9, 0.8),
+            resonance(8200., 0.9, 0.5),
         ],
     },
     ..WIND
 };
 
-pub fn voicing(n: &Note) -> Voicing {
-    match n.sound {
-        Sound::Violin => Voicing {
+pub fn voicing(sound: Bowed) -> Voicing {
+    match sound {
+        Bowed::Violin => Voicing {
             source: |k, f, _| {
                 let bridge = hump(f, 2700., 0.6, 0.9) * grain(f, 0.13, 0.35) / k;
                 [
@@ -53,19 +54,19 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.35,
             },
             body: [
-                (276., 11., 0.9, -0.15),
-                (457., 13., 1.2, 0.2),
-                (546., 13., -1.1, -0.25),
-                (705., 9., 0.7, 0.3),
-                (1010., 8., -0.6, -0.35),
-                (1480., 6., 0.45, 0.35),
-                (2450., 2.6, 0.8, -0.2),
-                (3350., 3., 0.6, 0.25),
+                formant(276., 11., 0.9, -0.15),
+                formant(457., 13., 1.2, 0.2),
+                formant(546., 13., -1.1, -0.25),
+                formant(705., 9., 0.7, 0.3),
+                formant(1010., 8., -0.6, -0.35),
+                formant(1480., 6., 0.45, 0.35),
+                formant(2450., 2.6, 0.8, -0.2),
+                formant(3350., 3., 0.6, 0.25),
             ],
             ..BOW
         },
         // Too small a box for its tuning: a hollow, veiled middle register.
-        Sound::Viola => Voicing {
+        Bowed::Viola => Voicing {
             rise: 0.031,
             speak: 0.065,
             source: |k, f, _| {
@@ -84,18 +85,18 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.4,
             },
             body: [
-                (222., 11., 1., -0.15),
-                (352., 12., 1.2, 0.2),
-                (438., 12., -0.9, -0.25),
-                (590., 9., 0.8, 0.25),
-                (860., 6., -0.9, -0.3),
-                (1180., 4., 0.8, 0.3),
-                (1900., 2.8, 0.55, -0.2),
-                (2700., 3., 0.35, 0.2),
+                formant(222., 11., 1., -0.15),
+                formant(352., 12., 1.2, 0.2),
+                formant(438., 12., -0.9, -0.25),
+                formant(590., 9., 0.8, 0.25),
+                formant(860., 6., -0.9, -0.3),
+                formant(1180., 4., 0.8, 0.3),
+                formant(1900., 2.8, 0.55, -0.2),
+                formant(2700., 3., 0.35, 0.2),
             ],
             ..BOW
         },
-        Sound::Cello => Voicing {
+        Bowed::Cello => Voicing {
             rise: 0.034,
             tail: 0.36,
             speak: 0.075,
@@ -117,30 +118,30 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.45,
             },
             body: [
-                (99., 10., 0.8, -0.1),
-                (176., 12., 1.1, 0.15),
-                (222., 12., -1., -0.2),
-                (318., 9., 0.8, 0.25),
-                (478., 7., -0.7, -0.3),
-                (690., 6., 0.6, 0.3),
-                (1150., 2.8, 0.8, -0.2),
-                (2050., 3., 0.4, 0.2),
+                formant(99., 10., 0.8, -0.1),
+                formant(176., 12., 1.1, 0.15),
+                formant(222., 12., -1., -0.2),
+                formant(318., 9., 0.8, 0.25),
+                formant(478., 7., -0.7, -0.3),
+                formant(690., 6., 0.6, 0.3),
+                formant(1150., 2.8, 0.8, -0.2),
+                formant(2050., 3., 0.4, 0.2),
             ],
             air: Air {
                 level: 0.034,
                 fade: 0.04,
                 bands: [
-                    (500., 0.8, 0.5),
-                    (1300., 0.8, 0.8),
-                    (2900., 0.9, 0.7),
-                    (5600., 0.9, 0.35),
+                    resonance(500., 0.8, 0.5),
+                    resonance(1300., 0.8, 0.8),
+                    resonance(2900., 0.9, 0.7),
+                    resonance(5600., 0.9, 0.35),
                 ],
                 ..BOW.air
             },
             ..BOW
         },
         // A heavy string takes several periods to catch the bow.
-        Sound::Contrabass => Voicing {
+        Bowed::Contrabass => Voicing {
             level: BASS,
             rise: 0.04,
             tail: 0.42,
@@ -163,14 +164,14 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.5,
             },
             body: [
-                (62., 7., 0.8, 0.),
-                (104., 9., 1.1, 0.08),
-                (131., 9., -0.8, -0.1),
-                (208., 8., 0.8, 0.15),
-                (330., 6., -0.7, -0.2),
-                (540., 5., 0.7, 0.2),
-                (820., 2.6, 0.7, -0.15),
-                (1450., 3., 0.35, 0.2),
+                formant(62., 7., 0.8, 0.),
+                formant(104., 9., 1.1, 0.08),
+                formant(131., 9., -0.8, -0.1),
+                formant(208., 8., 0.8, 0.15),
+                formant(330., 6., -0.7, -0.2),
+                formant(540., 5., 0.7, 0.2),
+                formant(820., 2.6, 0.7, -0.15),
+                formant(1450., 3., 0.35, 0.2),
             ],
             air: Air {
                 level: 0.045,
@@ -179,17 +180,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 0.8,
                 pulse: 0.9,
                 bands: [
-                    (330., 0.8, 0.4),
-                    (850., 0.8, 0.8),
-                    (2100., 0.9, 0.7),
-                    (4300., 0.9, 0.3),
+                    resonance(330., 0.8, 0.4),
+                    resonance(850., 0.8, 0.8),
+                    resonance(2100., 0.9, 0.7),
+                    resonance(4300., 0.9, 0.3),
                 ],
             },
             ..BOW
         },
         // The same wood in other hands: short bows dug into steel strings,
         // slides into the note, little vibrato, a second string alongside.
-        Sound::Fiddle => Voicing {
+        Bowed::Fiddle => Voicing {
             level: SOLO * 1.25,
             rise: 0.009,
             tail: 0.2,
@@ -216,16 +217,16 @@ pub fn voicing(n: &Note) -> Voicing {
                 delay: 0.28,
                 grow: 0.3,
             },
-            parts: &[(1., 0., 1., 0., 0.), (1., 5.5, 0.3, 0., 0.015)],
+            parts: const { &[part(1., 0., 1., 0., 0.), part(1., 5.5, 0.3, 0., 0.015)] },
             body: [
-                (288., 9., 0.7, -0.15),
-                (485., 11., 1., 0.2),
-                (575., 11., -0.9, -0.25),
-                (790., 8., 0.8, 0.3),
-                (1120., 6., -0.9, -0.35),
-                (1700., 5., 0.7, 0.35),
-                (2900., 2.4, 1.1, -0.2),
-                (4100., 3., 0.8, 0.25),
+                formant(288., 9., 0.7, -0.15),
+                formant(485., 11., 1., 0.2),
+                formant(575., 11., -0.9, -0.25),
+                formant(790., 8., 0.8, 0.3),
+                formant(1120., 6., -0.9, -0.35),
+                formant(1700., 5., 0.7, 0.35),
+                formant(2900., 2.4, 1.1, -0.2),
+                formant(4100., 3., 0.8, 0.25),
             ],
             air: Air {
                 level: 0.055,
@@ -237,7 +238,7 @@ pub fn voicing(n: &Note) -> Voicing {
         },
         // Two strings on a small drum of snakeskin, without a fingerboard:
         // vowel-like peaks, a wide vibrato and slides between the notes.
-        _ => Voicing {
+        Bowed::Erhu => Voicing {
             level: SOLO,
             rise: 0.028,
             tail: 0.26,
@@ -265,13 +266,13 @@ pub fn voicing(n: &Note) -> Voicing {
                 grow: 0.3,
             },
             body: [
-                (415., 6., 0.7, -0.05),
-                (760., 5., 1.4, 0.06),
-                (1230., 6., -1.2, -0.1),
-                (1750., 5., 0.6, 0.1),
-                (2650., 4., -1.1, -0.12),
-                (3900., 4., 0.5, 0.12),
-                (5400., 4., -0.2, 0.),
+                formant(415., 6., 0.7, -0.05),
+                formant(760., 5., 1.4, 0.06),
+                formant(1230., 6., -1.2, -0.1),
+                formant(1750., 5., 0.6, 0.1),
+                formant(2650., 4., -1.1, -0.12),
+                formant(3900., 4., 0.5, 0.12),
+                formant(5400., 4., -0.2, 0.),
                 super::NONE,
             ],
             air: Air {

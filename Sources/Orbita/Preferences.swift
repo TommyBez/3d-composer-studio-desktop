@@ -8,7 +8,7 @@ struct Preferences: View {
     @State private var error = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            PanelTitle("Settings", studio)
+            PanelTitle("Settings", studio.layout)
             Text("RECORDING").subhead()
             Picker("Microphone", selection: $studio.microphoneID) {
                 Text("System default").tag("")
@@ -53,7 +53,8 @@ struct Preferences: View {
             if !error.isEmpty { Text(error).font(.ui(12)).foregroundStyle(Color.alert) }
             HStack {
                 Spacer()
-                Button("Done") { studio.panel = nil }.buttonStyle(MainAction()).keyboardShortcut(.defaultAction)
+                Button("Done") { studio.layout.panel = nil }.buttonStyle(MainAction())
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .panelStyle(width: 505).onAppear { hasKey = (try? Credentials.resolve()) != nil }

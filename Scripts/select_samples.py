@@ -28,10 +28,10 @@ for k,(repo,rev) in repos.items():
     assert data["sha"] == rev and not data["truncated"]
     sources[k] = {n["path"]:n for n in data["tree"] if n["type"]=="blob"}
 
-def select(k, path, instrument, root, velocity=88, rr=0, art=0):
+def select(k, path, instrument, root, velocity=88):
     repo, rev = repos[k]
     item = sources[k][path]
-    manifest.append(dict(sound=instrument, key=root, velocity=velocity, rr=rr, art=art,
+    manifest.append(dict(sound=instrument, key=root, velocity=velocity,
         path=path, repo=k, size=item["size"], file=item["sha"]+Path(path).suffix))
 
 def midi(name, octave=0):
@@ -39,7 +39,6 @@ def midi(name, octave=0):
     if not note: raise ValueError(name)
     return 12*(1+octave+int(note[3])) + "C D EF G A B".index(note[1]) + int(bool(note[2]))
 
-# Choose the fret closest to the nut when multiple strings have the same pitch.
 for sound, inst, voices, stride in [
     ('piano','piano',{'Vel01':35,'Vel02':68,'Vel03':95,'Vel04':120},3),
     ('nylon','nylon-guitar',{'Vel01Finger':56,'Vel02Pick':104},3),
@@ -57,9 +56,10 @@ for sound, inst, voices, stride in [
     strings = ['LowE','E','A','D','G','B','HighE']
     for (n, v), choices in sorted(g.items()):
         if (n-low)%stride and n!=high: continue
+        # When several strings have the pitch, take the fret closest to the nut.
         choices.sort(key=lambda x: next((i for i,f in enumerate(strings) if 'String'+f+'_' in x),0),reverse=True)
-        for i,p in enumerate(choices[:2 if sound=='electric' else 1]):
-            select('meta', p, sound, n, v, i)
+        for p in choices[:2 if sound=='electric' else 1]:
+            select('meta', p, sound, n, v)
 for key,group,levels,rrs in [
     (36,'kick_24/kick/kick',[4,8,11,14],3),
     (37,'snare_14/sidestick/top',[2,4],2),
@@ -79,7 +79,7 @@ for key,group,levels,rrs in [
         for r in range(rrs):
             sample = next((p for p in paths if p.endswith(f'_vl{v}_rr{r+1}.flac')),None)
             if sample:
-                select('drums',sample,'live',key,round(46+j*70/(len(levels)-1)),r)
+                select('drums',sample,'live',key,round(46+j*70/(len(levels)-1)))
             else: print('unavailable',key, v,r, paths[:1])
 for inst, k, folder, pattern in [
     ('strings','vsco','Violin Section/susVib/',r'_v[12]\.'),
@@ -105,10 +105,10 @@ for inst, k, folder, pattern in [
     if not found:print('no samples',inst,[p for p in sources[k] if folder in p][:3])
     for (key,v),p in sorted(found.items()):
         select(k,p,inst,key,v)
-for i,p in enumerate(sorted(p for p in sources['vcsl'] if '/Tambourine 1/' in p and re.search(r'_(Hit|Shake)',p) and p.endswith('.wav'))):
-    select('vcsl',p,'tamb',54,105 if '_Hit_v2_' in p else (74 if '_Hit_' in p else 45),i)
-for i,p in enumerate(sorted(p for p in sources['vcsl'] if '/Shaker, Small/' in p and 'Faster_' in p and p.endswith('.wav'))):
-    select('vcsl',p,'shaker',70,100 if 'High' in p else 50,i)
+for p in sorted(p for p in sources['vcsl'] if '/Tambourine 1/' in p and re.search(r'_(Hit|Shake)',p) and p.endswith('.wav')):
+    select('vcsl',p,'tamb',54,105 if '_Hit_v2_' in p else (74 if '_Hit_' in p else 45))
+for p in sorted(p for p in sources['vcsl'] if '/Shaker, Small/' in p and 'Faster_' in p and p.endswith('.wav')):
+    select('vcsl',p,'shaker',70,100 if 'High' in p else 50)
 print(len(manifest),'regions,',round(sum(t['size'] for t in manifest)/1e6),'MB',collections.Counter(t['sound'] for t in manifest),flush=True)
 (cache/'regions.json').write_text(json.dumps(manifest,indent=2))
 def download(item):

@@ -2,6 +2,7 @@
 Audio is synthesized on this Mac and written to .build only. No API is called.
 """
 import argparse
+import json
 from pathlib import Path
 import numpy as np
 import soundfile as sf
@@ -29,22 +30,29 @@ def mono(path,level):
 
 def fixtures():
     music=mono(".build/evidence/Night Drive.wav",0.05)
-    lead=sr
     x=np.zeros(sr,dtype='f')
     times=[]
-    for i in range(16):
+    phrases=json.loads(Path(__file__).with_name("speech.json").read_text())
+    for i,entry in enumerate(phrases):
+        if not entry["phrase"]:
+            continue
         speech=mono(f".build/speech/{i}.aiff",.055)
         active=np.flatnonzero(abs(speech)>.002)
         speech=speech[active[0]:active[-1]+1]
         times.append([len(x)/sr,(len(x)+len(speech))/sr])
         x=np.concatenate([x,speech,np.zeros(int(1.25*sr),dtype='f')])
-    np.savetxt(root/"boundaries.tsv",np.array(times),delimiter="\t")
+    entries=[]
+    def save(name,y,speech=False,parity=False):
+        y.astype('<f4').tofile(root/(name+".f32"))
+        (root/(name+".scores")).unlink(missing_ok=True)
+        entries.append({"name":name,"speech":speech,"parity":parity})
     for level in [None,15,6,0]:
         loop=np.resize(music,len(x))
         y=x if level is None else x+loop*(.055/(10**(level/20)*rms(loop)))
-        y.astype('<f4').tofile(root/(("quiet" if level is None else f"music{level}")+".f32"))
-    music.tofile(root/"instrumental.f32")
-    mono(".build/evidence/After Hours.wav",.05).tofile(root/"vowels.f32")
+        save("quiet" if level is None else f"music{level}",y,speech=True,parity=level==6)
+    save("instrumental",music)
+    save("vowels",mono(".build/evidence/After Hours.wav",.05))
+    (root/"fixtures.json").write_text(json.dumps({"commands":times,"fixtures":entries},indent=2))
 
 
 def reference(x):
@@ -63,43 +71,21 @@ def reference(x):
     return np.array(result)
 
 
-def spans(scores,high=.55,low=.32,reset=17):
-    start=-1
-    count=hold=0
-    segments=[]
-    for i,probability in enumerate(scores):
-        if start<0:
-            count=count+1 if probability>=high else 0
-            if count>=2:
-                start=i-1
-                hold=0
-        else:
-            hold=hold+1 if probability<low else 0
-            if hold>=reset:
-                segments.append((start*.032,(i+1-hold)*.032))
-                start=-1
-                count=0
-    if start>=0:
-        segments.append((start*.032,len(scores)*.032))
-    return np.array(segments)
-
-
 if args.step=="prepare":
     fixtures()
 elif args.step=="reference":
-    truth=np.loadtxt(root/"boundaries.tsv")
-    for path in sorted(root.glob("*.f32")):
-        x=soxr.resample(np.fromfile(path,dtype="<f4"),sr,16000)
+    # StudioLab detection runs the app's speech gate on these scores.
+    for entry in json.loads((root/"fixtures.json").read_text())["fixtures"]:
+        name=entry["name"]
+        x=soxr.resample(np.fromfile(root/(name+".f32"),dtype="<f4"),sr,16000)
         scores=reference(x)
-        p=spans(scores)
-        print(path.stem,len(p),round(float(scores.max()),3))
-        if len(p)==len(truth):
-            print("  onset / release relative to active range, ms",np.round(1000*np.percentile(p-truth,[0,50,100],axis=0),1).tolist())
+        scores.astype('<f4').tofile(root/(name+".scores"))
+        print(name,len(scores),"frames, highest score",round(float(scores.max()),3))
 else:
     a=np.fromfile(root/"native.pcm",dtype='<f4')
     b=np.fromfile(root/"native.dat",dtype='<f4')
     ref=reference(a)
     err=np.abs(b-ref)
-    print("Silero v6.3 frames",len(b),"absolute p50/p99/max",np.percentile(err,[50,99,100]),"decision mismatch at 0.55",sum((b>.55)!=(ref>.55)))
+    print("Silero v6.3 frames",len(b),"absolute p50/p99/max",np.percentile(err,[50,99,100]))
     if np.max(err)>.0005:
         raise SystemExit("Check voice activity model and reset state.")

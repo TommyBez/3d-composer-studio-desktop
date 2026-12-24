@@ -1,19 +1,9 @@
-import Foundation
-
-/// A written arrangement, also used to exercise the exact same edit path as a live session.
 package enum Sessions {
-    package static var opening: Session {
-        do { return try nightDrive() } catch {
-            assertionFailure(error.localizedDescription)
-            return Starter.all[0].song
-        }
-    }
+    package static var opening: Session { Assets.require("Night Drive", nightDrive) }
 
-    /// Small editable studies from the bilingual composition tests. The same
-    /// scripts are checked by the release tests and used for the demo exports.
     package static let miniatures: [Session] = {
         let scripts: [[String]] = Assets.decode("Miniatures.json")
-        return scripts.compactMap { try? ScoreEdit($0, in: Session()).session }
+        return Assets.require("Miniatures.json") { try scripts.map { try ScoreEdit($0, in: Session()).session } }
     }()
 
     private static func nightDrive() throws -> Session {
@@ -142,16 +132,51 @@ package enum Sessions {
     }
 }
 
+package struct Starter: Decodable, Sendable {
+    private struct Layer: Decodable, Sendable {
+        let id, instrument: String
+        let level, pan, reverb, delay, tone: Double
+        let rotary, phaser: Double?
+        let notes: [[Double]]
+    }
+    package let name, group: String
+    package let chords: [String]
+    package let bpm, swing: Double
+    package let grid: Int
+    private let tracks: [Layer]
+    package static let all: [Starter] = Assets.decode("Starters.json")
+    package var song: Session {
+        var session = Session(title: name, bpm: bpm, chords: chords)
+        session.swing = swing
+        session.swingGrid = grid
+        for (i, t) in tracks.enumerated() {
+            var strip = Track(
+                id: t.id, sound: t.instrument, color: i,
+                notes: t.notes.map {
+                    Note($0[0], Int($0[1]), $0[2], Int($0[3]).clamped(1, 127))
+                })
+            strip.level = t.level
+            strip.pan = 0.5 + t.pan * 0.5
+            strip.reverb = t.reverb
+            strip.delay = t.delay
+            strip.tone = t.tone
+            strip.rotary = t.rotary ?? 0
+            strip.phaser = t.phaser ?? 0
+            session.tracks.append(strip)
+        }
+        return session
+    }
+}
+
 package struct Example: Identifiable, Sendable {
     package var id: String { group + "/" + name }
     package let group, name: String
     package let song: Session
+    package static let featured = "Featured"
 
     package static let all: [Example] = {
-        let featured = [Sessions.opening] + Sessions.miniatures
-        return featured.map { Example(group: "Featured", name: $0.title, song: $0) }
-            + Starter.all.map {
-                Example(group: $0.group == "From the web" ? "Featured" : $0.group, name: $0.name, song: $0.song)
-            }
+        let written = [Sessions.opening] + Sessions.miniatures
+        return written.map { Example(group: featured, name: $0.title, song: $0) }
+            + Starter.all.map { Example(group: $0.group, name: $0.name, song: $0.song) }
     }()
 }

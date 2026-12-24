@@ -1,8 +1,7 @@
 //! Stereo-linked peak protection. Only the detector sees upsampling, so a
 //! quiet passage comes out bit-identical, with a fixed six ms of delay.
-use crate::math::pole;
+use crate::math::{pole, BLOCK};
 use crate::simd::F4;
-use crate::BLOCK;
 
 use std::collections::VecDeque;
 use std::f32::consts::PI;
@@ -12,10 +11,21 @@ const CENTER: usize = TAPS / 2;
 // Reserve reconstruction headroom beyond the detector's 16-tap estimate.
 const CEILING: f32 = 0.824;
 
+// Frames from the input to the output: enough time for two stages of control
+// smoothing after the group delay of the interpolation filter.
+pub(crate) const fn latency(rate: f32) -> usize {
+    let delay = (rate * 0.006) as usize;
+    if delay > TAPS + 2 {
+        delay
+    } else {
+        TAPS + 2
+    }
+}
+
 fn kernel(phase: f32) -> [f32; TAPS] {
     let mut weights = [0.; TAPS];
-    // Windowed sinc for the three in-between phases. Measured from the
-    // newest sample, in reverse order. Normalize each phase for unit DC gain.
+    // Windowed sinc for the three in-between phases, measured from the
+    // newest sample.
     for (i, w) in weights.iter_mut().enumerate() {
         let x = (i as f32 - CENTER as f32 + phase) * PI;
         let edge = x / CENTER as f32;
@@ -64,7 +74,6 @@ pub(crate) struct Master {
     filters: [[f32; TAPS]; 3],
     // No interpolated value can exceed the sample peak by more than this.
     overshoot: f32,
-    // The delayed input followed by the block being processed.
     lines: [Vec<f32>; 2],
     delay: usize,
     attenuation: f32,
@@ -72,16 +81,13 @@ pub(crate) struct Master {
     pending: VecDeque<(usize, f32)>,
     frame: usize,
     smoothing: [Average; 2],
-    // Frames since the last reduction, up to the memory of both averages.
     calm: usize,
     pub(crate) buffer: [f32; BLOCK * 2],
 }
 
 impl Master {
     pub(crate) fn new(rate: f32) -> Self {
-        // Keep enough time for two stages of control smoothing after
-        // allowing for the group delay of the interpolation filter.
-        let delay = ((rate * 0.006) as usize).max(TAPS + 2);
+        let delay = latency(rate);
         let width = (delay - TAPS) / 2;
         let filters = [kernel(0.25), kernel(0.5), kernel(0.75)];
         let gains = filters.map(|w| w.iter().map(|x| x.abs()).sum::<f32>());
@@ -114,8 +120,6 @@ impl Master {
         }
     }
 
-    // Detect peaks on the original timeline and at 1/4 sample spacing, for
-    // four consecutive frames.
     #[inline(always)]
     fn peaks(&self, frame: usize) -> F4 {
         let taps = self.lines.each_ref().map(|line| -> &[f32; TAPS + 3] {
@@ -123,7 +127,6 @@ impl Master {
                 .try_into()
                 .unwrap()
         });
-        // Three phases of both channels, independent of each other.
         let mut sums = [[F4::splat(0.); 3]; 2];
         for i in 0..TAPS {
             for (sums, taps) in sums.iter_mut().zip(taps) {
@@ -150,7 +153,6 @@ impl Master {
                 loudest = loudest.max(x.abs());
             }
         }
-        // Up to three frames after a short last group are never read.
         let mut peaks = [0.; BLOCK];
         if loudest * self.overshoot > CEILING {
             for (i, group) in peaks[..count.next_multiple_of(4)]
@@ -165,7 +167,6 @@ impl Master {
         let (left, right) = self.buffer[..2 * count].split_at_mut(count);
         left.copy_from_slice(&self.lines[0][..count]);
         right.copy_from_slice(&self.lines[1][..count]);
-        // Once both averages only contain equal values the gain is constant.
         if quiet && self.calm == 2 * self.smoothing[0].history.len() {
             let gain = 1. - self.smoothing[1].value();
             if let Some(values) = curve {
@@ -249,7 +250,7 @@ mod tests {
     fn below_ceiling_only_delays_the_input() {
         for rate in [32000., 44100., 48000., 96000., 192000.] {
             let mut master = Master::new(rate);
-            let delay = (rate * 0.006) as usize;
+            let delay = latency(rate);
             for n in 0..delay + 90 {
                 let x = if n == 11 { (-0.74, 0.64) } else { (0., 0.) };
                 let y = master.tick(x);

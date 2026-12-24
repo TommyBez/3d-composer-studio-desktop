@@ -2,7 +2,9 @@
 //! surrounds them: its colour follows the tube, so the bands move with the
 //! note, and the chiff before the tube answers names the instrument.
 use super::{knee, Air, Vibrato, Voicing, SOLO, WIND};
-use crate::{Note, Sound};
+use crate::math::resonance;
+use crate::note::Note;
+use crate::sound::Pipe;
 
 const PIPE: Voicing = Voicing {
     level: SOLO,
@@ -17,11 +19,11 @@ const PIPE: Voicing = Voicing {
     ..WIND
 };
 
-pub fn voicing(n: &Note) -> Voicing {
+pub fn voicing(n: &Note, sound: Pipe) -> Voicing {
     let hz = n.hz;
-    match n.sound {
+    match sound {
         // Half a flute: almost a pure tone, sharpened by a shrill edge.
-        Sound::Piccolo => Voicing {
+        Pipe::Piccolo => Voicing {
             rise: 0.013,
             speak: 0.03,
             scoop: (-22., 0.018),
@@ -50,17 +52,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 0.6,
                 pulse: 0.3,
                 bands: [
-                    (hz * 1.02, 9., 0.5),
-                    (hz * 2.4, 1.6, 0.8),
-                    (5600., 1.2, 1.),
-                    (9500., 1.2, 0.8),
+                    resonance(hz * 1.02, 9., 0.5),
+                    resonance(hz * 2.4, 1.6, 0.8),
+                    resonance(5600., 1.2, 1.),
+                    resonance(9500., 1.2, 0.8),
                 ],
             },
             ..PIPE
         },
         // A fixed windway: no dynamics to speak of, an exact chiff on the
         // fifth above the octave and hardly any vibrato.
-        Sound::Recorder => Voicing {
+        Pipe::Recorder => Voicing {
             rise: 0.006,
             tail: 0.11,
             speak: 0.022,
@@ -94,17 +96,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 0.5,
                 pulse: 0.2,
                 bands: [
-                    (hz * 1.01, 8., 0.4),
-                    (hz * 3.02, 7., 1.),
-                    (hz * 5., 4., 0.5),
-                    (6800., 1., 0.4),
+                    resonance(hz * 1.01, 8., 0.4),
+                    resonance(hz * 3.02, 7., 1.),
+                    resonance(hz * 5., 4., 0.5),
+                    resonance(6800., 1., 0.4),
                 ],
             },
             ..PIPE
         },
         // Closed tubes sound the odd partials. The breath reaches the tube
         // before the note does, and bends it as the player turns the pipes.
-        Sound::Panflute => Voicing {
+        Pipe::Panflute => Voicing {
             rise: 0.02,
             tail: 0.2,
             speak: 0.075,
@@ -136,17 +138,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 1.4,
                 pulse: 0.2,
                 bands: [
-                    (hz * 1.01, 7., 0.9),
-                    (hz * 3.03, 6., 0.9),
-                    (hz * 5.05, 5., 0.45),
-                    (3900., 0.8, 0.5),
+                    resonance(hz * 1.01, 7., 0.9),
+                    resonance(hz * 3.03, 6., 0.9),
+                    resonance(hz * 5.05, 5., 0.45),
+                    resonance(3900., 0.8, 0.5),
                 ],
             },
             ..PIPE
         },
         // The breath is half of the sound. A note is reached from below by
         // moving the chin, opens with a gust and trembles more as it lasts.
-        Sound::Shakuhachi => Voicing {
+        Pipe::Shakuhachi => Voicing {
             rise: 0.022,
             tail: 0.24,
             speak: 0.08,
@@ -182,17 +184,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 1.2,
                 pulse: 0.35,
                 bands: [
-                    (hz * 1.02, 5., 0.7),
-                    (hz * 2.03, 4., 0.8),
-                    (2300., 0.9, 0.9),
-                    (5200., 0.8, 0.5),
+                    resonance(hz * 1.02, 5., 0.7),
+                    resonance(hz * 2.03, 4., 0.8),
+                    resonance(2300., 0.9, 0.9),
+                    resonance(5200., 0.8, 0.5),
                 ],
             },
             ..PIPE
         },
         // Pursed lips: a pure tone inside a thin ring of its own noise. No
         // tongue and no holes, so one note always slides into the next.
-        Sound::Whistle => Voicing {
+        Pipe::Whistle => Voicing {
             rise: 0.026,
             tail: 0.13,
             speak: 0.05,
@@ -223,17 +225,17 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 0.9,
                 pulse: 0.,
                 bands: [
-                    (hz, 14., 1.),
-                    (hz * 1.5, 2.5, 0.35),
-                    (3300., 1., 0.3),
-                    (6500., 1., 0.25),
+                    resonance(hz, 14., 1.),
+                    resonance(hz * 1.5, 2.5, 0.35),
+                    resonance(3300., 1., 0.3),
+                    resonance(6500., 1., 0.25),
                 ],
             },
             ..PIPE
         },
         // A closed vessel has one resonance and no overtones of its own. The
         // pitch rises with the breath: the note swells into tune.
-        _ => Voicing {
+        Pipe::Ocarina => Voicing {
             rise: 0.018,
             tail: 0.15,
             speak: 0.06,
@@ -266,10 +268,10 @@ pub fn voicing(n: &Note) -> Voicing {
                 puff: 0.8,
                 pulse: 0.1,
                 bands: [
-                    (hz, 3., 0.7),
-                    (1500., 1., 0.6),
-                    (2600., 1., 0.6),
-                    (5000., 1., 0.2),
+                    resonance(hz, 3., 0.7),
+                    resonance(1500., 1., 0.6),
+                    resonance(2600., 1., 0.6),
+                    resonance(5000., 1., 0.2),
                 ],
             },
             ..PIPE

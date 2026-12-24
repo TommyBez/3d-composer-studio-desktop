@@ -2,42 +2,21 @@
 //! render thread per device. A score changes ownership exactly once at publish.
 //! The callback exchanges pointers and sends the previous allocation back to
 //! the host. It never waits for a new score or frees a vector or an Arc.
-use crate::mixer::{Clip, Event, Part, Render, Score, Settings, Strip, SLOTS};
-use crate::sampler::{Bank, Zone};
-use crate::stems::{Stems, CAPACITY, DELAY};
-use crate::SOUNDS;
+use crate::abi::*;
+use crate::controls::{Controls, KeyEvent};
+use crate::master;
+use crate::mixer::{Clip, Render, Score};
+use crate::sampler::Bank;
+use crate::sound::Sound;
+use crate::stems::Stems;
 use std::cell::UnsafeCell;
 use std::ptr::null_mut;
 use std::sync::atomic::{
-    AtomicBool, AtomicPtr, AtomicU32, AtomicU64,
+    AtomicPtr,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
 };
 use std::sync::Arc;
 
-pub struct Controls {
-    pub playing: AtomicBool,
-    pub looping: AtomicBool,
-    pub click: AtomicBool,
-    pub position: AtomicU32,
-    pub seek: AtomicU32,
-    pub transport_host: AtomicU64,
-    pub meters: [AtomicU32; SLOTS + 2],
-    pub notes: [AtomicU32; 128],
-}
-impl Default for Controls {
-    fn default() -> Self {
-        Self {
-            playing: false.into(),
-            looping: true.into(),
-            click: false.into(),
-            position: 0.into(),
-            seek: u32::MAX.into(),
-            transport_host: 0.into(),
-            meters: [const { AtomicU32::new(0) }; SLOTS + 2],
-            notes: [const { AtomicU32::new(0) }; 128],
-        }
-    }
-}
 pub struct Device {
     controls: Controls,
     inbox: AtomicPtr<Score>,
@@ -56,13 +35,7 @@ impl Device {
             render: UnsafeCell::new(Render::new(bank)),
         }
     }
-    unsafe fn process(&self, l: &mut [f32], r: &mut [f32]) {
-        self.process_at(l, r, 0);
-    }
-    unsafe fn process_at(&self, l: &mut [f32], r: &mut [f32], host: u64) {
-        self.run(l, r, host, None);
-    }
-    unsafe fn run(
+    unsafe fn process(
         &self,
         l: &mut [f32],
         r: &mut [f32],
@@ -121,7 +94,7 @@ pub unsafe extern "C" fn orb_bank_add(
     l: *const f32,
     r: *const f32,
     n: u32,
-    zones: *const Zone,
+    zones: *const SampleZone,
     count: u32,
 ) -> bool {
     let Some(b) = Arc::get_mut(bank) else {
@@ -153,7 +126,10 @@ pub unsafe extern "C" fn orb_clip_create(
     length: u32,
     start: u32,
 ) -> *mut Arc<Clip> {
-    if left.is_null() || length == 0 || length > 115_200_000 || start.checked_add(length).is_none()
+    if left.is_null()
+        || length == 0
+        || length as usize > CLIP_FRAMES
+        || start.checked_add(length).is_none()
     {
         return null_mut();
     }
@@ -169,9 +145,9 @@ pub unsafe extern "C" fn orb_clip_free(c: *mut Arc<Clip>) {
     drop(Box::from_raw(c));
 }
 #[no_mangle]
-pub extern "C" fn orb_score_create(info: Settings) -> *mut Score {
+pub extern "C" fn orb_score_create(info: ScoreSettings) -> *mut Score {
     if info.length < 32
-        || !(30.0..=260.).contains(&info.bpm)
+        || !(TEMPO_MIN..=TEMPO_MAX).contains(&info.bpm)
         || info.numerator == 0
         || info.denominator == 0
     {
@@ -182,56 +158,47 @@ pub extern "C" fn orb_score_create(info: Settings) -> *mut Score {
         parts: Vec::new(),
     }))
 }
-#[no_mangle]
-pub unsafe extern "C" fn orb_score_append(
-    score: &mut Score,
-    strip: Strip,
-    ptr: *const Event,
-    count: u32,
-    points: *const [i16; 2],
-    point_count: u32,
-    clip: *const Arc<Clip>,
-) -> bool {
-    if score.parts.len() >= SLOTS
-        || strip.sound as usize >= SOUNDS.len()
-        || (ptr.is_null() && count > 0)
-        || (points.is_null() && point_count > 0)
-        || count > 32768
-        || point_count > count * 64
-    {
-        return false;
-    }
-    let mut events = if count == 0 {
+unsafe fn copied<T: Clone>(ptr: *const T, count: u32) -> Vec<T> {
+    if count == 0 {
         Vec::new()
     } else {
         std::slice::from_raw_parts(ptr, count as usize).to_vec()
-    };
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn orb_score_append(
+    score: &mut Score,
+    strip: StripSettings,
+    ptr: *const ScoreEvent,
+    count: u32,
+    points: *const ExpressionPoint,
+    point_count: u32,
+    clip: *const Arc<Clip>,
+) -> bool {
+    if (ptr.is_null() && count > 0)
+        || (points.is_null() && point_count > 0)
+        || count as usize > TRACK_NOTES
+        || point_count > count * POINTS as u32
+    {
+        return false;
+    }
+    let mut events = copied(ptr, count);
     if events.iter().any(|e| {
         e.pitch > 127
             || e.frame >= score.info.length
             || e.length == 0
             || e.frame.checked_add(e.length).is_none()
             || !e.velocity.is_finite()
-            || e.point_count > 64
+            || e.point_count as usize > POINTS
             || e.point_start
                 .checked_add(e.point_count)
                 .is_none_or(|end| end > point_count)
     }) {
         return false;
     }
-    let points = if point_count == 0 {
-        Vec::new()
-    } else {
-        std::slice::from_raw_parts(points, point_count as usize).to_vec()
-    };
     events.sort_by_key(|e| e.frame);
-    score.parts.push(Part {
-        strip,
-        events: events.into(),
-        points: points.into(),
-        clip: clip.as_ref().cloned(),
-    });
-    true
+    let points = copied(points, point_count);
+    score.push(strip, events.into(), points.into(), clip.as_ref().cloned())
 }
 // Writer-only snapshots own references to immutable event buffers.
 // Fader/solo moves need no per-note work and never touch the render thread.
@@ -242,7 +209,7 @@ pub extern "C" fn orb_score_snapshot(score: &Score) -> *mut Score {
 #[no_mangle]
 pub unsafe extern "C" fn orb_score_reuse(
     score: &mut Score,
-    strip: Strip,
+    strip: StripSettings,
     previous: &Score,
     index: u32,
     clip: *const Arc<Clip>,
@@ -250,21 +217,18 @@ pub unsafe extern "C" fn orb_score_reuse(
     let Some(part) = previous.parts.get(index as usize) else {
         return false;
     };
-    if score.parts.len() >= SLOTS
-        || strip.sound as usize >= SOUNDS.len()
-        || score.info.length != previous.info.length
+    if score.info.length != previous.info.length
         || score.info.bpm != previous.info.bpm
         || strip.identity != part.strip.identity
     {
         return false;
     }
-    score.parts.push(Part {
+    score.push(
         strip,
-        events: part.events.clone(),
-        points: part.points.clone(),
-        clip: clip.as_ref().cloned(),
-    });
-    true
+        part.events.clone(),
+        part.points.clone(),
+        clip.as_ref().cloned(),
+    )
 }
 #[no_mangle]
 pub unsafe extern "C" fn orb_score_free(ptr: *mut Score) {
@@ -330,46 +294,41 @@ pub extern "C" fn orb_meter(d: &Device, index: u32) -> f32 {
 }
 #[no_mangle]
 pub extern "C" fn orb_key(d: &Device, sound: u32, key: u32, velocity: u32, samples: bool) {
-    if sound as usize >= SOUNDS.len() || key >= 128 {
+    let (Some(sound), Some(slot)) = (Sound::from_id(sound), d.controls.notes.get(key as usize))
+    else {
         return;
-    }
-    let v = if velocity == 0 {
-        1
-    } else {
-        (1 << 24) | (sound << 8) | velocity.min(127) | ((samples as u32) << 16)
     };
-    d.controls.notes[key as usize].store(v, Release)
+    let event = if velocity == 0 {
+        KeyEvent::Off
+    } else {
+        KeyEvent::On {
+            sound,
+            velocity: velocity.min(127),
+            samples,
+        }
+    };
+    slot.store(event.pack(), Release)
 }
 #[no_mangle]
-pub unsafe extern "C" fn orb_render(d: &Device, l: *mut f32, r: *mut f32, n: u32) {
-    let n = n as usize;
+pub unsafe extern "C" fn orb_render(d: &Device, l: *mut f32, r: *mut f32, n: u32, host: u64) {
     if n == 0 {
         return;
     }
     d.process(
-        std::slice::from_raw_parts_mut(l, n),
-        std::slice::from_raw_parts_mut(r, n),
-    );
-}
-#[no_mangle]
-pub unsafe extern "C" fn orb_render_at(d: &Device, l: *mut f32, r: *mut f32, n: u32, host: u64) {
-    if n == 0 {
-        return;
-    }
-    d.process_at(
         std::slice::from_raw_parts_mut(l, n as usize),
         std::slice::from_raw_parts_mut(r, n as usize),
         host,
+        None,
     );
 }
 #[no_mangle]
 pub extern "C" fn orb_latency() -> u32 {
-    DELAY as u32
+    master::latency(RATE) as u32
 }
 
 #[no_mangle]
 pub extern "C" fn orb_stems_create(tracks: u32) -> *mut Stems {
-    if !(1..=SLOTS).contains(&(tracks as usize)) {
+    if !(1..=TRACKS).contains(&(tracks as usize)) {
         return null_mut();
     }
     Box::into_raw(Box::new(Stems::new(tracks as usize)))
@@ -383,13 +342,12 @@ pub unsafe extern "C" fn orb_stems_free(tap: *mut Stems) {
 #[no_mangle]
 pub unsafe extern "C" fn orb_stems_render(d: &Device, tap: &mut Stems, n: u32) -> bool {
     let n = n as usize;
-    if !(1..=CAPACITY).contains(&n) {
+    if !(1..=STEM_FRAMES).contains(&n) {
         return false;
     }
-    tap.clear_block(n);
-    let mut l = [0.; CAPACITY];
-    let mut r = [0.; CAPACITY];
-    d.run(&mut l[..n], &mut r[..n], 0, Some(tap))
+    let mut l = [0.; STEM_FRAMES];
+    let mut r = [0.; STEM_FRAMES];
+    d.process(&mut l[..n], &mut r[..n], 0, Some(tap))
 }
 #[no_mangle]
 pub extern "C" fn orb_stems_channel(tap: &Stems, index: u32, right: bool) -> *const f32 {
@@ -399,6 +357,8 @@ pub extern "C" fn orb_stems_channel(tap: &Stems, index: u32, right: bool) -> *co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sound::SOUNDS;
+    use crate::testing::peak;
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
@@ -429,28 +389,50 @@ mod tests {
 
     #[test]
     fn callback_uses_no_heap_for_any_voice_or_transport_change() {
-        let dev = Device::new(Arc::default());
         let mut left = [0.; 512];
         let mut right = left;
+        let zone = SampleZone {
+            key: 60,
+            velocity: 64,
+            offset: 0,
+            length: 512,
+            loop_at: 8,
+            cents: 0.,
+        };
+        let mut recorded = Bank::default();
+        for id in 0..SOUNDS.len() {
+            assert!(recorded.insert(id, &[0.1; 512], &[], &[zone]));
+        }
+        let devices = [Bank::default(), recorded].map(|bank| Device::new(bank.into()));
         COUNT.set(0);
-        for id in 0..SOUNDS.len() as u32 {
-            let mut score = song(id);
+        let everything = devices
+            .iter()
+            .flat_map(|dev| (0..).zip(SOUNDS).map(move |(id, sound)| (dev, id, sound)));
+        for (dev, id, sound) in everything {
+            let mut score = song(sound);
             let part = &mut score.parts[0];
-            part.points = Arc::from([[0, 105], [48, 112], [-33, 78]]);
+            part.points = [(0, 105), (48, 112), (-33, 78)]
+                .map(|(cents, pressure)| ExpressionPoint { cents, pressure })
+                .into();
             Arc::make_mut(&mut part.events)[0].point_count = 3;
             part.strip.phaser = 0.6;
             part.strip.rotary = 0.5;
             dev.publish(score);
-            orb_seek(&dev, 0);
-            orb_play(&dev, true);
-            orb_key(&dev, id, 62, 68, false);
+            orb_seek(dev, 0);
+            orb_play(dev, true);
+            // More keys than voices.
+            for key in 40..100 {
+                orb_key(dev, id, key, 68, true);
+            }
             WATCH.set(true);
             for _ in 0..6 {
-                unsafe { dev.process(&mut left, &mut right) }
+                unsafe { dev.process(&mut left, &mut right, 0, None) };
             }
-            orb_play(&dev, false);
-            orb_key(&dev, id, 62, 0, false);
-            unsafe { dev.process(&mut left, &mut right) }
+            orb_play(dev, false);
+            for key in 40..100 {
+                orb_key(dev, id, key, 0, true);
+            }
+            unsafe { dev.process(&mut left, &mut right, 0, None) };
             WATCH.set(false);
             assert_eq!(
                 COUNT.get(),
@@ -462,24 +444,38 @@ mod tests {
 
     #[test]
     fn quietest_grand_piano_key_is_not_note_off() {
-        let dev = Device::new(Arc::default());
-        orb_key(&dev, 0, 60, 1, false);
-        assert!(dev.controls.notes[60].load(Relaxed) > 1);
-        orb_key(&dev, 0, 60, 0, false);
-        assert_eq!(dev.controls.notes[60].load(Relaxed), 1);
+        let [held, released] = [false, true].map(|release| {
+            let dev = Device::new(Arc::default());
+            let loudest = || {
+                let (mut l, mut r) = ([0.; 4800], [0.; 4800]);
+                unsafe { dev.process(&mut l, &mut r, 0, None) };
+                peak(&l)
+            };
+            orb_key(&dev, 0, 60, 1, false);
+            assert!(loudest() > 1e-5);
+            if release {
+                orb_key(&dev, 0, 60, 0, false);
+            }
+            loudest();
+            loudest()
+        });
+        assert!(released < 0.2 * held, "{released} {held}");
     }
 
     #[test]
     fn invalid_curve_is_refused_before_publish() {
-        let mut s = song(0);
+        let mut s = song(Sound::Grand);
         let mut note = s.parts[0].events[0];
         note.point_start = u32::MAX;
         note.point_count = 2;
-        let points = [[0i16, 100]; 2];
+        let points = [ExpressionPoint {
+            cents: 0,
+            pressure: 100,
+        }; 2];
         assert!(!unsafe {
             orb_score_append(
                 &mut s,
-                Strip::default(),
+                StripSettings::default(),
                 &note,
                 1,
                 points.as_ptr(),
@@ -491,59 +487,74 @@ mod tests {
     }
     #[test]
     fn seeking_does_not_resurrect_a_previous_soundboard() {
-        for sound in [
-            crate::Sound::Grand,
-            crate::Sound::Gospel,
-            crate::Sound::Crunch,
-        ] {
+        for sound in [Sound::Grand, Sound::Gospel, Sound::Crunch] {
             let dev = Device::new(Arc::default());
-            let mut lead = song(sound as u32);
+            let mut lead = song(sound);
             lead.info.length = 60000;
             Arc::make_mut(&mut lead.parts[0].events)[1].length = 12000;
             dev.publish(lead);
             orb_play(&dev, true);
             let mut l = [0.; 2048];
             let mut r = l;
-            unsafe { dev.process(&mut l, &mut r) };
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
             assert!(l.iter().any(|x| x.abs() > 0.0001));
             let previous = [l[2047], r[2047]];
             orb_seek(&dev, 35000);
-            unsafe { dev.process(&mut l, &mut r) };
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
             assert_eq!(previous, [l[0], r[0]]);
             assert!(l[144..].iter().chain(&r[144..]).all(|x| x.abs() < 1e-8));
         }
     }
 
     #[test]
+    fn a_seek_forgets_the_previous_sound() {
+        let run = |dev: &Device, sound| {
+            dev.publish(song(sound));
+            orb_seek(dev, 0);
+            orb_play(dev, true);
+            let (mut l, mut r) = ([0.; 2048], [0.; 2048]);
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
+            // The beginning still fades the old output out.
+            l[144..].to_vec()
+        };
+        for sound in [Sound::Distortion, Sound::Tine] {
+            let expected = run(&Device::new(Arc::default()), sound);
+            let dev = Device::new(Arc::default());
+            run(&dev, Sound::Distortion);
+            assert_eq!(expected, run(&dev, sound), "{sound:?}");
+        }
+    }
+
+    #[test]
     fn clock_follows_first_sample_of_play_and_seek() {
         let dev = Device::new(Arc::default());
-        dev.publish(song(crate::Sound::Grand as u32));
+        dev.publish(song(Sound::Grand));
         orb_play(&dev, true);
         let mut l = [0.; 256];
         let mut r = l;
-        unsafe { dev.process_at(&mut l, &mut r, 123) };
+        unsafe { dev.process(&mut l, &mut r, 123, None) };
         assert_eq!(orb_transport_host(&dev), 123);
-        unsafe { dev.process_at(&mut l, &mut r, 456) };
+        unsafe { dev.process(&mut l, &mut r, 456, None) };
         assert_eq!(orb_transport_host(&dev), 123);
         orb_seek(&dev, 797);
         assert_eq!(orb_transport_host(&dev), 0);
-        unsafe { dev.process_at(&mut l, &mut r, 567) };
+        unsafe { dev.process(&mut l, &mut r, 567, None) };
         assert_eq!(orb_transport_host(&dev), 567);
         assert_eq!(orb_position(&dev), 797 + 256);
     }
     #[test]
     fn stop_declicks_across_short_callbacks() {
         let dev = Device::new(Arc::default());
-        dev.publish(song(crate::Sound::Grand as u32));
+        dev.publish(song(Sound::Grand));
         orb_play(&dev, true);
         let mut l = [0.; 2048];
         let mut r = l;
-        unsafe { dev.process(&mut l, &mut r) };
+        unsafe { dev.process(&mut l, &mut r, 0, None) };
         let before = l[2047];
         assert!(before.abs() > 1e-6);
         orb_play(&dev, false);
         for (a, b) in l.chunks_mut(32).zip(r.chunks_mut(32)) {
-            unsafe { dev.process(a, b) };
+            unsafe { dev.process(a, b, 0, None) };
         }
         assert_eq!(before, l[0]);
         assert!(l[..144].windows(2).all(|p| p[0].abs() >= p[1].abs()));
@@ -555,9 +566,9 @@ mod tests {
         fn run(reorder: bool) -> Vec<f32> {
             let dev = Device::new(Arc::default());
             let pair = |swap| {
-                let mut a = song(crate::Sound::Grand as u32);
+                let mut a = song(Sound::Grand);
                 a.parts[0].strip.identity = 78;
-                let mut other = song(crate::Sound::Gospel as u32);
+                let mut other = song(Sound::Gospel);
                 other.parts[0].strip.identity = 23;
                 a.parts.append(&mut other.parts);
                 if swap {
@@ -569,9 +580,9 @@ mod tests {
             orb_play(&dev, true);
             let mut l = [0.; 1251];
             let mut r = l;
-            unsafe { dev.process(&mut l, &mut r) };
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
             dev.publish(pair(reorder));
-            unsafe { dev.process(&mut l, &mut r) };
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
             l.to_vec()
         }
         let a = run(false);
@@ -580,16 +591,16 @@ mod tests {
         assert_eq!(a, b);
     }
 
-    fn song(sound: u32) -> Box<Score> {
+    fn song(sound: Sound) -> Box<Score> {
         let mut s = Box::<Score>::default();
         s.info.length = 2387;
-        s.parts.push(Part {
-            strip: Strip {
-                sound,
-                ..Strip::default()
+        assert!(s.push(
+            StripSettings {
+                sound: sound as u32,
+                ..StripSettings::default()
             },
-            events: Arc::from([
-                Event {
+            Arc::from([
+                ScoreEvent {
                     point_start: 0,
                     point_count: 0,
                     frame: 13,
@@ -598,7 +609,7 @@ mod tests {
                     velocity: 0.87,
                     seed: 1,
                 },
-                Event {
+                ScoreEvent {
                     point_start: 0,
                     point_count: 0,
                     frame: 876,
@@ -608,17 +619,17 @@ mod tests {
                     seed: 2,
                 },
             ]),
-            points: Arc::from([]),
-            clip: None,
-        });
+            Arc::from([]),
+            None,
+        ));
         s
     }
     #[test]
     fn offline_tap_shares_the_bus_envelope_without_printing_dry_audio_to_fx() {
         let device = Device::new(Arc::new(Bank::default()));
-        let mut score = song(crate::Sound::Lead as u32);
+        let mut score = song(Sound::Lead);
         for id in 1..18 {
-            let other = song(crate::Sound::Lead as u32);
+            let other = song(Sound::Lead);
             let mut strip = other.parts.into_iter().next().unwrap();
             strip.strip.identity = id;
             score.parts.push(strip);
@@ -636,14 +647,14 @@ mod tests {
         let mut tap = Stems::new(count);
         let mut bad = Stems::new(count - 1);
         assert!(orb_stems_create(0).is_null());
-        assert!(orb_stems_create(65).is_null());
+        assert!(orb_stems_create(TRACKS as u32 + 1).is_null());
         assert!(orb_stems_channel(&tap, 19, false).is_null());
         assert!(!unsafe { orb_stems_render(&device, &mut bad, 97) });
-        assert!(!unsafe { orb_stems_render(&device, &mut tap, 4097) });
+        assert!(!unsafe { orb_stems_render(&device, &mut tap, STEM_FRAMES as u32 + 1) });
         let mut maximum = 0.0_f32;
         let mut residual = 0.0_f32;
         for _ in 0..4 {
-            for n in [37usize, 4096, 289, 353, 1, 293] {
+            for n in [37usize, STEM_FRAMES, 289, 353, 1, 293] {
                 assert!(unsafe { orb_stems_render(&device, &mut tap, n as u32) });
                 for side in [true, false] {
                     let one = unsafe { std::slice::from_raw_parts(tap.read(0, side), n) };
@@ -660,37 +671,45 @@ mod tests {
     }
 
     #[test]
-    fn cached_pattern_can_outlive_the_previous_score() {
-        let original = song(crate::Sound::Grand as u32);
-        let mut next = Box::<Score>::default();
-        let strip = Strip {
-            level: 0.21,
-            ..original.parts[0].strip
+    fn a_reused_pattern_outlives_the_previous_score() {
+        let play = |score| {
+            let dev = Device::new(Arc::default());
+            dev.publish(score);
+            orb_play(&dev, true);
+            let (mut l, mut r) = ([0.; 2048], [0.; 2048]);
+            unsafe { dev.process(&mut l, &mut r, 0, None) };
+            l
         };
+        let previous = song(Sound::Grand);
+        let mut expected = previous.clone();
+        expected.parts[0].strip.level = 0.21;
+        let strip = expected.parts[0].strip;
+        let mut next = Box::<Score>::default();
         unsafe {
-            assert!(!orb_score_reuse(&mut next, strip, &original, 0, null_mut()));
-            next.info = original.info;
-            assert!(orb_score_reuse(&mut next, strip, &original, 0, null_mut()));
+            // The frames of another length or tempo do not fit.
+            for (length, bpm) in [(2388, 120.), (2387, 90.)] {
+                (next.info.length, next.info.bpm) = (length, bpm);
+                assert!(!orb_score_reuse(&mut next, strip, &previous, 0, null_mut()));
+            }
+            next.info = previous.info;
+            assert!(orb_score_reuse(&mut next, strip, &previous, 0, null_mut()));
         }
-        assert!(Arc::ptr_eq(
-            &next.parts[0].events,
-            &original.parts[0].events
-        ));
-        assert_eq!(next.parts[0].strip.level, 0.21);
-        drop(original);
-        assert_eq!(next.parts[0].events[0].pitch, 65);
+        drop(previous);
+        let heard = play(next);
+        assert!(peak(&heard) > 0.001);
+        assert_eq!(heard, play(expected));
     }
     #[test]
     fn block_size_does_not_change_the_timeline() {
         fn run(chunk: usize) -> Vec<f32> {
             let dev = Device::new(Arc::default());
-            dev.publish(song(2));
+            dev.publish(song(Sound::Tine));
             orb_play(&dev, true);
             let mut l = vec![0.; 11456];
             let mut r = l.clone();
             for (x, y) in l.chunks_mut(chunk).zip(r.chunks_mut(chunk)) {
                 unsafe {
-                    dev.process(x, y);
+                    dev.process(x, y, 0, None);
                 }
             }
             assert_eq!(orb_position(&dev), 11456 % 2387);
@@ -713,7 +732,7 @@ mod tests {
         std::thread::scope(|s| {
             s.spawn(|| {
                 for i in 0..2500 {
-                    dev.publish(song(i % 142));
+                    dev.publish(song(SOUNDS[i as usize % SOUNDS.len()]));
                     if i % 7 == 0 {
                         orb_seek(&dev, i * 9)
                     }
@@ -723,7 +742,7 @@ mod tests {
             for _ in 0..500 {
                 let mut l = [0.; 137];
                 let mut r = l;
-                unsafe { dev.process(&mut l, &mut r) };
+                unsafe { dev.process(&mut l, &mut r, 0, None) };
                 assert!(l.iter().all(|v| v.is_finite() && v.abs() < 1.));
             }
         });

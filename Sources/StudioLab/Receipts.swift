@@ -1,60 +1,45 @@
 import Foundation
 import Music
 
-// This file is linked only into the command-line benchmark executable.
 struct ComposerModel: Sendable {
-    let rawValue: String
-    let name: String
-    let effort: String
+    let id, name, effort: String
 
-    init(_ id: String, name: String, effort: String) {
-        self.rawValue = id
-        self.name = name
-        self.effort = effort
-    }
-    static let production = ComposerModel(Gateway.composerID, name: "Claude Sonnet 5.6", effort: Gateway.effort)
+    static let production = ComposerModel(id: Gateway.composerID, name: "Claude Sonnet 5.6", effort: Gateway.effort)
+    static let helium = ComposerModel(id: "google/gemini-helium", name: "Gemini Helium", effort: "minimal")
+    static let sol = ComposerModel(id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", effort: "low")
+}
+
+/// Recorded results store these keys beside the answer.
+struct Usage: Codable, Sendable {
+    let seconds: Double
+    let cost: Double?
+    let input, cached, output: Int
 }
 
 struct Composition: Sendable {
     let edit: ScoreEdit
-    let seconds: Double
-    let cost: Double?
-    let promptTokens, cachedTokens, writtenTokens: Int
-    let model: ComposerModel
+    let usage: Usage
 }
 
 extension Gateway {
-    static func timedPost(_ body: Data, to endpoint: Endpoint) async throws -> (Data, Double) {
+    static func timed(_ request: () async throws -> Data) async throws -> (Data, Double) {
         let start = ContinuousClock.now
-        let data = try await post(body, to: endpoint)
+        let data = try await request()
         return (data, (ContinuousClock.now - start) / .seconds(1))
     }
 
-    /// Keep a receipt even for a response rejected by the score validator.
-    /// No commands in a proposal may be applied without going through ScoreEdit.
+    /// An answer before validation, so that a rejected one still has its receipt. Apply its edits only
+    /// through ScoreEdit.
     struct Proposal: Sendable {
         let edits: [String]
-        let seconds: Double
-        let cost: Double?
-        let promptTokens, cachedTokens, writtenTokens: Int
-        init(
-            content: String, seconds: Double, cost: Double?, promptTokens: Int, cachedTokens: Int,
-            writtenTokens: Int
-        ) throws {
+        let usage: Usage
+        init(content: String, usage: Usage) throws {
             edits = try Gateway.decodeEdits(content)
-            self.seconds = seconds
-            self.cost = cost
-            self.promptTokens = promptTokens
-            self.cachedTokens = cachedTokens
-            self.writtenTokens = writtenTokens
+            self.usage = usage
         }
-        func validated(in score: Session, selected: String?, selection: Set<UUID> = [], model: ComposerModel) throws
-            -> Composition
-        {
-            let edit = try ScoreEdit(edits, in: score, selected: selected, selection: selection)
-            return Composition(
-                edit: edit, seconds: seconds, cost: cost, promptTokens: promptTokens,
-                cachedTokens: cachedTokens, writtenTokens: writtenTokens, model: model)
+        func validated(in score: Session, selected: String?, selection: Set<UUID> = []) throws -> Composition {
+            Composition(
+                edit: try ScoreEdit(edits, in: score, selected: selected, selection: selection), usage: usage)
         }
     }
 
@@ -69,8 +54,10 @@ extension Gateway {
         let gateway = metadata?["gateway"] as? [String: Any]
         let cost = gateway?["gatewayCost"] as? Double ?? Double(gateway?["gatewayCost"] as? String ?? "")
         return try Proposal(
-            content: text, seconds: seconds, cost: cost, promptTokens: total, cachedTokens: read,
-            writtenTokens: usage["output_tokens"] as? Int ?? 0)
+            content: text,
+            usage: Usage(
+                seconds: seconds, cost: cost, input: total, cached: read,
+                output: usage["output_tokens"] as? Int ?? 0))
     }
 
     static func propose(
@@ -78,7 +65,7 @@ extension Gateway {
         selection: Set<UUID> = []
     ) async throws -> Proposal {
         let body = try messageBody(text, score: score, selected: selected, previous: previous, selection: selection)
-        let (data, seconds) = try await timedPost(body, to: .messages)
+        let (data, seconds) = try await timed { try await post(body) }
         return try proposal(from: data, seconds: seconds)
     }
 }

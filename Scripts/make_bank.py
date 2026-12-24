@@ -62,7 +62,7 @@ def prepare(pair):
     if sr!=rate:
         d=math.gcd(sr,rate)
         a=signal.resample_poly(a,rate//d,sr//d,axis=0)
-    # Trim silence but retain the transient. Leave more air before a bowed attack.
+    # Leave more air before a bowed attack.
     env=np.abs(a).max(axis=1)
     peak=env.max()
     threshold=peak*(.04 if kind in sustain else .012)
@@ -83,7 +83,6 @@ def prepare(pair):
     fade=min(round(rate*(.035 if kind in percussion else .24)),len(a)//4)
     a[-fade:]*=np.cos(np.linspace(0,np.pi/2,fade))[:,None]**2
     looping=kind in sustain
-    # Store a zero-cost equal-power seam between two sufficiently different sustain cycles.
     length=len(a)
     seam=0
     if looping and length>rate:
@@ -95,7 +94,7 @@ def prepare(pair):
         a[-overlap:]=a[-overlap:]*np.cos(shape)+a[begin:begin+overlap]*np.sin(shape)
         seam=begin+overlap
     assert np.isfinite(a).all() and len(a)>150 and np.max(np.abs(a))<1.01, item
-    return {'key':key,'cents':cents,'velocity':item['velocity'],'rr':item['rr'],
+    return {'key':key,'cents':cents,'velocity':item['velocity'],
             'length':len(a),'loop':seam},a.astype(np.float32)
 
 def pack():

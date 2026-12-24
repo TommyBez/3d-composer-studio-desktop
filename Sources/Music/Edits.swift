@@ -1,26 +1,11 @@
 import Foundation
 
-package enum CaptureMode: String, Sendable, CaseIterable {
-    case command, melody, rhythm, bass, vocal
-    package var label: String {
-        switch self {
-        case .command: "Voice commands"
-        case .melody: "Sing a melody"
-        case .rhythm: "Sing a rhythm"
-        case .bass: "Sing a bass line"
-        case .vocal: "Record vocals"
-        }
-    }
-}
-
 package enum Action: Equatable, Sendable {
     case play, pause, stop, rewind, undo, redo, stopListening
     case record(CaptureMode)
     case hum(CaptureMode)
 }
 
-/// A model response is a transaction. The original score remains intact until
-/// the entire change, including the last bar, has passed validation.
 package struct ScoreEdit: Sendable {
     package var session: Session
     package var actions: [Action] = []
@@ -50,38 +35,25 @@ package struct ScoreEdit: Sendable {
         _ = try session.validated()
     }
 
-    /// Keep manual edits made while a model is composing. Reject a transaction
-    /// if its result would overwrite a change to the same part or master control.
     package func rebased(from base: Session, onto current: Session, selected: String?) throws -> Self {
         guard current != base else { return self }
-        func compatible<T: Equatable>(_ field: KeyPath<Session, T>) -> Bool {
-            let old = base[keyPath: field]
-            let live = current[keyPath: field]
-            let proposed = session[keyPath: field]
-            return old == live || old == proposed || live == proposed
-        }
         let conflict = StudioError.message("You changed the same part. Send again to use the latest score.")
         guard current.chords == base.chords, current.meter == base.meter,
             current.tracks.map(\.id) == base.tracks.map(\.id),
-            compatible(\.bpm), compatible(\.swing), compatible(\.swingGrid), compatible(\.humanize),
-            compatible(\.duck), compatible(\.master), compatible(\.title)
+            Session.settings.allSatisfy({ same in
+                same(base, current) || same(base, session) || same(current, session)
+            })
         else { throw conflict }
         for (old, live) in zip(base.tracks, current.tracks) where old != live {
             guard session.tracks.first(where: { $0.id == old.id }) == old else { throw conflict }
         }
         let result = try Self(changes, in: current, selected: selected, selection: selection)
-        // Replaying a broad operation such as "unsolo all" must not also
-        // change a channel the original plan left untouched.
         for (old, live) in zip(base.tracks, current.tracks) where old != live {
             guard result.session.tracks.first(where: { $0.id == live.id }) == live else { throw conflict }
         }
-        func retained<T: Equatable>(_ field: KeyPath<Session, T>) -> Bool {
-            base[keyPath: field] == current[keyPath: field]
-                || result.session[keyPath: field] == current[keyPath: field]
+        guard Session.settings.allSatisfy({ same in same(base, current) || same(result.session, current) }) else {
+            throw conflict
         }
-        guard retained(\.bpm), retained(\.swing), retained(\.swingGrid), retained(\.humanize),
-            retained(\.duck), retained(\.master), retained(\.title)
-        else { throw conflict }
         return result
     }
 
@@ -102,6 +74,11 @@ package struct ScoreEdit: Sendable {
             return n
         }
         func size(_ n: Int) throws { guard w.count == n else { throw failure } }
+        func setting<Root>(_ parameter: Parameter<Root>, at i: Int) throws -> Double {
+            try size(i + 1)
+            let scale = parameter.unit.scale
+            return try num(i, parameter.range.lowerBound * scale, parameter.range.upperBound * scale) / scale
+        }
         let op = [
             "play": Action.play, "pause": .pause, "stop": .stop, "rewind": .rewind,
             "undo": .undo, "redo": .redo, "stoplistening": .stopListening,
@@ -111,12 +88,16 @@ package struct ScoreEdit: Sendable {
             actions.append(action)
             return
         }
+        if let parameter = Session.mix.first(where: { $0.name == command }) {
+            session[keyPath: parameter.path] = try setting(parameter, at: 1)
+            return
+        }
         switch command {
         case "title":
-            session.title = String(w.dropFirst().joined(separator: " ").prefix(160))
+            session.title = String(w.dropFirst().joined(separator: " ").prefix(Session.maxTitle))
         case "bpm":
             try size(2)
-            session.bpm = try num(1, 30, 260)
+            session.bpm = try num(1, Session.tempoRange.lowerBound, Session.tempoRange.upperBound)
         case "meter":
             try size(2)
             guard let meter = Meter(w[1]) else { throw failure }
@@ -124,24 +105,12 @@ package struct ScoreEdit: Sendable {
         case "chords":
             guard (2...Session.maxBars + 1).contains(w.count) else { throw failure }
             let labels = try w.dropFirst().map { try Chord($0).label }
-            session.resize(labels.count)
-            for (i, symbol) in labels.enumerated() where session.chords[i] != symbol {
-                try session.setChord(i, to: symbol, follow: true)
-            }
+            try session.setChords(labels, follow: true)
         case "key":
             try size(2)
             let start = try Chord(session.chords[0])
             let target = try Chord(w[1])
             session.transpose(Pitch.delta(target.root - start.root))
-        case "swing", "humanize", "duck", "master":
-            try size(2)
-            let x = try num(1, 0, 100) / 100
-            switch command {
-            case "swing": session.swing = x
-            case "humanize": session.humanize = x
-            case "duck": session.duck = x
-            default: session.master = x
-            }
         case "record", "hum":
             try size(2)
             guard let mode = CaptureMode(rawValue: w[1]), mode != .command else { throw failure }
@@ -158,7 +127,7 @@ package struct ScoreEdit: Sendable {
             subject = session.tracks[index].id
         case "unsolo":
             try size(1)
-            for i in session.tracks.indices { session.tracks[i].solo = false }
+            for i in session.tracks.indices { session.tracks[i].setSolo(false) }
         case "track":
             try size(3)
             guard let instrument = Catalog.byID[w[2].lowercased()] else { throw failure }
@@ -167,7 +136,7 @@ package struct ScoreEdit: Sendable {
                 session.tracks[i].changeSound(to: instrument)
             } else {
                 guard session.tracks.count < Session.maxTracks else {
-                    throw StudioError.message("This project already has 64 tracks.")
+                    throw StudioError.message("This project already has \(Session.maxTracks) tracks.")
                 }
                 session.tracks.append(Track(id: w[1], sound: instrument.id, color: session.tracks.count))
             }
@@ -185,17 +154,15 @@ package struct ScoreEdit: Sendable {
                 return
             case "mute":
                 try size(2)
-                t.mute = true
-                t.solo = false
+                t.setMute(true)
             case "unmute":
                 try size(2)
-                t.mute = false
+                t.setMute(false)
             case "solo":
                 try size(2)
-                t.solo = true
-                t.mute = false
+                t.setSolo(true)
             case "transpose", "gesture", "velocity":
-                guard !t.isAudio, command == "velocity" || t.instrument.pitched,
+                guard command == "velocity" ? !t.isAudio : t.isPitched,
                     (3...6).contains(w.count)
                 else { throw failure }
                 let targets: [Int]
@@ -219,16 +186,14 @@ package struct ScoreEdit: Sendable {
                 guard !targets.isEmpty else { throw failure }
                 if command == "transpose" {
                     let offset = try integer(2, -48, 48)
-                    for j in targets { t.notes[j].pitch += offset }
-                    t.notes.sort(by: Note.order)
+                    t.editNotes { notes in for j in targets { notes[j].pitch += offset } }
                 } else if command == "velocity" {
                     let level = try integer(2, 1, 127)
                     for j in targets { t.notes[j].velocity = level }
                 } else {
                     guard let shape = ExpressionCurve.Shape(rawValue: w[2]) else { throw failure }
-                    let lane: ExpressionCurve.Lane = shape == .swell || shape == .crescendo ? .pressure : .pitch
                     for j in targets {
-                        if shape == .flat {
+                        guard let lane = shape.lane else {
                             t.notes[j].expression = nil
                             continue
                         }
@@ -237,19 +202,11 @@ package struct ScoreEdit: Sendable {
                         t.notes[j].expression = curve.value
                     }
                 }
-            case "low", "high", "width":
-                try size(3)
-                switch command {
-                case "low": t.low = try num(2, -12, 12)
-                case "high": t.high = try num(2, -12, 12)
-                default: t.width = try num(2, 0, 200) / 100
-                }
             case "part", "add":
                 guard !t.isAudio, w.count > 2 else { throw failure }
                 let n = try Notation.decode(
                     Array(w.dropFirst(2)), session: session, repeatPart: command == "part", kit: t.instrument.isKit)
-                if command == "part" { t.notes = n } else { t.notes += n }
-                t.notes.sort(by: Note.order)
+                t.editNotes { if command == "part" { $0 = n } else { $0 += n } }
             case "clear":
                 guard !t.isAudio, (3...4).contains(w.count) else { throw failure }
                 let first = try integer(2, 1, session.bars)
@@ -257,19 +214,11 @@ package struct ScoreEdit: Sendable {
                 let region = Double(first - 1) * session.meter.bar..<Double(last) * session.meter.bar
                 t.notes.removeAll { region.contains($0.at) }
             default:
-                try size(3)
-                guard let path = Self.parameters[command] else { throw failure }
-                t[keyPath: path] = try num(2, 0, 100) / 100
+                guard let parameter = Track.mix.first(where: { $0.name == command }) else { throw failure }
+                t[keyPath: parameter.path] = try setting(parameter, at: 2)
             }
             session.tracks[index] = t
         }
-    }
-    private static var parameters: [String: WritableKeyPath<Track, Double>] {
-        [
-            "level": \.level, "pan": \.pan, "tone": \.tone, "reverb": \.reverb, "delay": \.delay,
-            "attack": \.attack, "release": \.release, "motion": \.motion, "touch": \.touch, "phaser": \.phaser,
-            "rotary": \.rotary, "drive": \.drive,
-        ]
     }
 }
 
@@ -317,7 +266,7 @@ private enum Notation {
                 for i in dest {
                     bars[i] = bars[source.lowerBound + (i - dest.lowerBound) % source.count]
                     total += bars[i].count
-                    if total > 32768 { throw long }
+                    if total > Session.maxNotes { throw long }
                 }
                 current = dest.upperBound - 1
             } else {
@@ -326,21 +275,19 @@ private enum Notation {
                     throw failure
                 }
                 let fields = pair[0].split(separator: ":", omittingEmptySubsequences: false)
-                // One-shot kit hits can omit the gate. Explicit durations,
-                // flams, and every pitched note still require strict validation.
                 let oneShot =
                     kit && fields.count == 2
                     && fields[1].split(separator: "+", omittingEmptySubsequences: false)
                         .allSatisfy { Int($0) != nil }
                 guard fields.count == 3 || oneShot, let step = Double(fields[0]), (0..<(span * 4)).contains(step),
                     fields[1].count <= 128, let duration = oneShot ? 1 : Double(fields[2]), duration > 0,
-                    duration <= 16384
+                    duration <= Session.maxBeats * 4
                 else { throw failure }
                 bars[current]
                     .append(
                         Stroke(time: step / 4, token: String(fields[1]), length: duration / 4, velocity: velocity))
                 total += 1
-                if total > 32768 { throw long }
+                if total > Session.maxNotes { throw long }
             }
         }
         var output = [Note]()
@@ -362,82 +309,12 @@ private enum Notation {
                         .map { try Pitch.parse(String($0)) }
                 }
                 for p in pitches {
-                    if output.count >= 32768 { throw long }
+                    if output.count >= Session.maxNotes { throw long }
                     output.append(Note(Double(bar) * span + s.time, p, s.length, s.velocity))
                 }
             }
         }
         guard !output.isEmpty else { throw StudioError.message("The proposed part has no notes.") }
         return output
-    }
-}
-
-extension Session {
-    package func descriptionForComposer(selected: String?, previous: String?, selection: Set<UUID> = []) -> String {
-        func pct(_ x: Double) -> Int { Int((x * 100).rounded()) }
-        var lines = [
-            "bpm \(bpm.short) meter \(meter.label) chords \(chords.joined(separator:" "))",
-            "master \(pct(master)) swing \(pct(swing)) humanize \(pct(humanize)) duck \(pct(duck))",
-        ]
-        let priority = [selected, previous].compactMap { $0 }
-        let ordered = tracks.filter { priority.contains($0.id) } + tracks.filter { !priority.contains($0.id) }
-        var budget = 210_000
-        for t in ordered {
-            let label = (try? String(decoding: JSONEncoder().encode(t.name), as: UTF8.self)) ?? ""
-            let patch = t.take.map { "vocal preset=\($0.style.rawValue)" } ?? t.sound
-            lines.append(
-                "track \(t.id) \(patch) name=\(label) level=\(pct(t.level)) pan=\(pct(t.pan)) tone=\(pct(t.tone)) reverb=\(pct(t.reverb)) delay=\(pct(t.delay)) attack=\(pct(t.attack)) release=\(pct(t.release)) touch=\(pct(t.touch)) motion=\(pct(t.motion)) rotary=\(pct(t.rotary)) phaser=\(pct(t.phaser)) drive=\(pct(t.drive)) width=\(pct(t.width)) low=\(t.low.short) high=\(t.high.short)\(t.mute ? " muted" : "")\(t.solo ? " solo" : "")"
-            )
-            guard !t.notes.isEmpty else { continue }
-            let span = meter.bar
-            let groups = Dictionary(grouping: t.notes.sorted(by: Note.order)) { Int($0.at / span) }
-            var written = [String: Int]()
-            var tokens = [String]()
-            for i in 0..<bars {
-                guard let notes = groups[i] else { continue }
-                if budget <= 0 {
-                    tokens.append("[remaining notes omitted, preserve them]")
-                    break
-                }
-                let s =
-                    notes.map {
-                        "\((($0.at - Double(i)*span)*4).short):\($0.pitch):\(($0.length*4).short)@\($0.velocity)"
-                    }
-                    .joined(separator: " ")
-                let token: String
-                if let original = written[s] {
-                    token = "\(i+1)=\(original)"
-                } else {
-                    token = "\(i+1)| \(s)"
-                    written[s] = i + 1
-                }
-                guard token.utf8.count <= budget else {
-                    tokens.append("[remaining notes omitted, preserve them]")
-                    budget = 0
-                    break
-                }
-                budget -= token.utf8.count
-                tokens.append(token)
-            }
-            lines.append("part \(t.id) " + tokens.joined(separator: " "))
-        }
-        if tracks.isEmpty { lines.append("Empty score.") }
-        if let s = selected {
-            lines.append("Selected track \(s).")
-            if !selection.isEmpty, let i = index(s) {
-                let chosen = tracks[i].notes.filter { selection.contains($0.id) }
-                let positions = chosen.prefix(32)
-                    .map { n in
-                        let bar = Int(n.at / meter.bar)
-                        let tick = (n.at - Double(bar) * meter.bar) * 4
-                        return "\(bar+1)|\(tick.short):\(n.pitch)@\(n.velocity)"
-                    }
-                lines.append(
-                    "\(chosen.count) selected notes on \(s). Use the selected suffix for these notes. First positions: "
-                        + positions.joined(separator: " "))
-            }
-        }
-        if let s = previous { lines.append("Last subject \(s).") }
-        return lines.joined(separator: "\n")
     }
 }

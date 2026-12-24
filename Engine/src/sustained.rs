@@ -2,19 +2,20 @@
 //! pressure grows, is read by one or more players and excites the resonances
 //! of a body or of a throat together with the noise of the breath or the bow.
 //! Each instrument describes its own source, body, articulation and vibrato.
-mod bowed;
-mod brass;
-mod flutes;
+pub mod bowed;
+pub mod brass;
+pub mod flutes;
 mod period;
-mod reeds;
-mod voices;
+pub mod reeds;
+pub mod voices;
 
 #[cfg(test)]
 mod tests;
 
-use crate::math::{sine, step, Bank, Chunk, Filter, Noise, CHUNK};
+use crate::gesture::Gesture;
+use crate::math::{ease, resonance, sine, step, Bank, Chunk, Filter, Noise, Resonance, CHUNK};
+use crate::note::{Note, Played};
 use crate::simd::F4;
-use crate::{Driver, Gesture, Note, Sound};
 use period::{Period, PARTIALS};
 
 // Level of a note at full velocity, near that of the lead, of the string
@@ -32,10 +33,36 @@ enum Cast {
     Choir,
 }
 
-// Pitch relative to the note, cents of detuning, level, position, delay.
-type Part = (f32, f32, f32, f32, f32);
-// Frequency, Q, level at the peak, position.
-type Formant = (f32, f32, f32, f32);
+// A player: its pitch relative to the note, and the seconds it comes late.
+#[derive(Clone, Copy)]
+struct Part {
+    ratio: f32,
+    cents: f32,
+    level: f32,
+    pan: f32,
+    late: f32,
+}
+const fn part(ratio: f32, cents: f32, level: f32, pan: f32, late: f32) -> Part {
+    Part {
+        ratio,
+        cents,
+        level,
+        pan,
+        late,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Formant {
+    hz: f32,
+    q: f32,
+    // At the peak.
+    level: f32,
+    pan: f32,
+}
+const fn formant(hz: f32, q: f32, level: f32, pan: f32) -> Formant {
+    Formant { hz, q, level, pan }
+}
 
 #[derive(Clone, Copy)]
 struct Vibrato {
@@ -58,11 +85,11 @@ struct Air {
     puff: f32,
     // How much each period opens and closes the flow.
     pulse: f32,
-    bands: [(f32, f32, f32); 4],
+    bands: [Resonance; 4],
 }
 
 #[derive(Clone, Copy)]
-struct Voicing {
+pub struct Voicing {
     level: f32,
     rise: f32,
     tail: f32,
@@ -99,8 +126,13 @@ struct Voicing {
     body: [Formant; 8],
 }
 
-const NONE: Formant = (1000., 1., 0., 0.);
-const ONE: &[Part] = &[(1., 0., 1., 0., 0.)];
+const NONE: Formant = formant(1000., 1., 0., 0.);
+// Few resonances: the other four are never computed.
+const fn four(body: [Formant; 4]) -> [Formant; 8] {
+    let [a, b, c, d] = body;
+    [a, b, c, d, NONE, NONE, NONE, NONE]
+}
+const ONE: &[Part] = &[part(1., 0., 1., 0., 0.)];
 
 // A plain wind instrument. The others change what identifies them.
 const WIND: Voicing = Voicing {
@@ -135,10 +167,10 @@ const WIND: Voicing = Voicing {
         puff: 0.5,
         pulse: 0.4,
         bands: [
-            (700., 0.8, 0.5),
-            (1900., 0.9, 0.7),
-            (4200., 0.9, 0.6),
-            (7600., 0.9, 0.3),
+            resonance(700., 0.8, 0.5),
+            resonance(1900., 0.9, 0.7),
+            resonance(4200., 0.9, 0.6),
+            resonance(7600., 0.9, 0.3),
         ],
     },
     cast: Cast::Solo,
@@ -167,12 +199,6 @@ fn mix(a: f32, b: f32, x: f32) -> f32 {
     a + (b - a) * x
 }
 
-// From zero to one with a soft start and a soft end.
-fn ease(x: f32) -> f32 {
-    let x = x.clamp(0., 1.);
-    x * x * (3. - 2. * x)
-}
-
 #[derive(Clone, Copy, Default)]
 struct Player {
     phase: f32,
@@ -187,7 +213,6 @@ struct Player {
     pan: f32,
 }
 
-// Brightness, loudness and air at the end of a chunk.
 #[derive(Clone, Copy, Default)]
 struct Aim {
     blend: f32,
@@ -224,117 +249,111 @@ pub(crate) struct Sustained {
     growl: f32,
 }
 
-impl Sustained {
-    pub fn play(n: &Note) -> (Driver, f32, f32, f32) {
-        use Sound::*;
-        let mut v = match n.sound {
-            Violin | Viola | Cello | Contrabass | Fiddle | Erhu => bowed::voicing(n),
-            Trumpet | Mutedtrumpet | Flugelhorn | Trombone | Horn | Tuba | Brass => {
-                brass::voicing(n)
-            }
-            Piccolo | Recorder | Panflute | Shakuhachi | Whistle | Ocarina => flutes::voicing(n),
-            Aahs | Oohs | Diva => voices::voicing(n),
-            _ => reeds::voicing(n),
-        };
-        // The first values of the generator follow the seed too closely.
-        let mut noise = Noise(n.seed);
-        for _ in 0..4 {
-            noise.next();
-        }
-        let tied = n.glide != 0.;
-        let sung = n.gesture.present();
-        let width = 0.35 + 1.3 * n.motion;
+pub fn play(n: &Note, mut v: Voicing) -> Played<Sustained> {
+    // The first values of the generator follow the seed too closely.
+    let mut noise = Noise(n.seed);
+    for _ in 0..4 {
+        noise.next();
+    }
+    let tied = n.glide != 0.;
+    let sung = n.gesture.present();
+    let width = 0.35 + 1.3 * n.motion;
 
-        let mut players = [Player::default(); 8];
-        let mut top: f32 = 1.;
-        for (i, (p, part)) in players.iter_mut().zip(v.parts).enumerate() {
-            let &(ratio, cents, weight, pan, late) = part;
-            let pan = (pan * width).clamp(-1., 1.);
-            top = top.max(ratio);
-            *p = Player {
-                ratio: ratio * crate::math::cents(cents * width),
-                weight,
-                late: if tied { 0. } else { late },
-                vibrato: if i == 0 { 0. } else { noise.next().abs() },
-                speed: 1. + 0.07 * noise.next(),
-                pan,
-                ..Default::default()
-            };
-            let start = if i == 0 { 0. } else { noise.next().abs() };
-            p.phase = (n.elapsed * n.hz * p.ratio + start).fract();
-        }
-
-        let idle = Filter::new(1000., 1., n.rate);
-        let mut model = Sustained {
-            gesture: n.gesture,
-            wave: Period::new(&[], 0.),
-            players,
-            body: std::array::from_fn(|_| Bank::new([idle; 4])),
-            left: [F4::splat(0.); 5],
-            right: [F4::splat(0.); 5],
-            banks: 0,
-            direct: (F4::splat(0.), F4::splat(0.)),
-            breath: Bank::new(v.air.bands.map(|(hz, q, _)| Filter::new(hz, q, n.rate))),
-            bands: F4::splat(0.),
-            spray: F4::splat(1.),
-            aim: Aim::default(),
-            increment: n.hz / n.rate,
-            span: CHUNK as f32 / n.rate,
-            time: n.elapsed,
-            length: n.elapsed + n.gate,
-            tail: v.tail * n.length,
-            force: (n.touch * 0.45 + n.v * 0.55).clamp(0.01, 1.),
-            motion: n.motion,
-            glide: if sung { 0. } else { n.glide * 100. },
-            fresh: if tied { 0.25 } else { 1. },
-            flow: 0.,
-            mood: 0.,
-            growl: noise.next().abs(),
-            noise,
-            voicing: v,
+    let mut players = [Player::default(); 8];
+    let mut top: f32 = 1.;
+    for (i, (p, part)) in players.iter_mut().zip(v.parts).enumerate() {
+        let pan = (part.pan * width).clamp(-1., 1.);
+        top = top.max(part.ratio);
+        *p = Player {
+            ratio: part.ratio * crate::math::cents(part.cents * width),
+            weight: part.level,
+            late: if tied { 0. } else { part.late },
+            vibrato: if i == 0 { 0. } else { noise.next().abs() },
+            speed: 1. + 0.07 * noise.next(),
+            pan,
+            ..Default::default()
         };
-        if sung {
-            v.scoop.0 = 0.;
-            v.grace = 0.;
-            v.vibrato.cents *= 0.15;
-        }
-        if tied {
-            v.rise = v.rise.min(0.012);
-            v.speak *= 0.4;
-            v.scoop.0 = 0.;
-            v.grace = 0.;
-        }
-        // The hand does not repeat the same gesture twice.
-        v.scoop.0 *= 1. + 0.35 * model.noise.next();
-        model.voicing = v;
-        model.shape(n, top * 1.16);
-        model.aim = model.steer();
-        (Driver::Sustained(model), v.rise, v.tail, v.level * n.v)
+        let start = if i == 0 { 0. } else { noise.next().abs() };
+        p.phase = (n.elapsed * n.hz * p.ratio + start).fract();
     }
 
+    let idle = Filter::new(1000., 1., n.rate);
+    let mut model = Sustained {
+        gesture: n.gesture,
+        wave: Period::new(&[], 0.),
+        players,
+        body: std::array::from_fn(|_| Bank::new([idle; 4])),
+        left: [F4::splat(0.); 5],
+        right: [F4::splat(0.); 5],
+        banks: 0,
+        direct: (F4::splat(0.), F4::splat(0.)),
+        breath: Bank::new(v.air.bands.map(|r| Filter::new(r.hz, r.q, n.rate))),
+        bands: F4::splat(0.),
+        spray: F4::splat(1.),
+        aim: Aim::default(),
+        increment: n.hz / n.rate,
+        span: CHUNK as f32 / n.rate,
+        time: n.elapsed,
+        length: n.elapsed + n.gate,
+        tail: v.tail * n.length,
+        force: (n.touch * 0.45 + n.v * 0.55).clamp(0.01, 1.),
+        motion: n.motion,
+        glide: if sung { 0. } else { n.glide * 100. },
+        fresh: if tied { 0.25 } else { 1. },
+        flow: 0.,
+        mood: 0.,
+        growl: noise.next().abs(),
+        noise,
+        voicing: v,
+    };
+    if sung {
+        v.scoop.0 = 0.;
+        v.grace = 0.;
+        v.vibrato.cents *= 0.15;
+    }
+    if tied {
+        v.rise = v.rise.min(0.012);
+        v.speak *= 0.4;
+        v.scoop.0 = 0.;
+        v.grace = 0.;
+    }
+    // The hand does not repeat the same gesture twice.
+    v.scoop.0 *= 1. + 0.35 * model.noise.next();
+    model.voicing = v;
+    model.shape(n, top * 1.16, width);
+    model.aim = model.steer();
+    Played {
+        model,
+        rise: v.rise,
+        tail: v.tail,
+        gain: v.level * n.v,
+    }
+}
+
+impl Sustained {
     // Place the resonances, then draw the two sources so that both reach the
     // same loudness through them. A formant changes the colour of a note and
     // never how loud it is in the mix.
-    fn shape(&mut self, n: &Note, top: f32) {
+    fn shape(&mut self, n: &Note, top: f32, width: f32) {
         let v = &self.voicing;
-        let peak = |&(hz, q, gain, _): &Formant| (Filter::new(hz, q, n.rate), gain / q);
+        let peak = |f: &Formant| (Filter::new(f.hz, f.q, n.rate), f.level / f.q);
         let mut left = [[0.; 4]; 5];
         let mut right = left;
         let mut place = [[NONE; 4]; 5];
         let mut direct = ([0.; 4], [0.; 4]);
         match v.cast {
             Cast::Solo => {
-                for (i, f) in v.body.iter().enumerate().filter(|(_, f)| f.2 != 0.) {
+                for (i, f) in v.body.iter().enumerate().filter(|(_, f)| f.level != 0.) {
                     let (bank, lane) = (i / 4, i % 4);
                     place[bank][lane] = *f;
-                    left[bank][lane] = 1. - f.3;
-                    right[bank][lane] = 1. + f.3;
+                    left[bank][lane] = 1. - f.pan;
+                    right[bank][lane] = 1. + f.pan;
                     self.banks = bank + 1;
                 }
                 direct = ([v.direct, 0., 0., 0.], [v.direct, 0., 0., 0.]);
             }
             Cast::Section => {
-                for (i, f) in v.body.iter().enumerate().filter(|(_, f)| f.2 != 0.) {
+                for (i, f) in v.body.iter().enumerate().filter(|(_, f)| f.level != 0.) {
                     let (bank, lane) = (i / 2, 2 * (i % 2));
                     place[bank][lane] = *f;
                     place[bank][lane + 1] = *f;
@@ -349,10 +368,10 @@ impl Sustained {
                 for lane in 0..4 {
                     // Each throat is longer or shorter than the others.
                     let throat = 1. + 0.045 * [-1., 0.7, 0.25, -0.4][lane];
-                    let pan = v.parts[lane].3 * (0.35 + 1.3 * n.motion);
+                    let pan = v.parts[lane].pan * width;
                     for bank in 0..5 {
                         let mut f = v.body[bank];
-                        f.0 *= throat;
+                        f.hz *= throat;
                         place[bank][lane] = f;
                         left[bank][lane] = 1. - pan;
                         right[bank][lane] = 1. + pan;
@@ -386,7 +405,7 @@ impl Sustained {
                 sum[1] += lane[i] * direct.1[i];
                 for bank in 0..self.banks {
                     // The band output of the filter, whose peak is its Q.
-                    let (hz, q, ..) = place[bank][i];
+                    let Formant { hz, q, .. } = place[bank][i];
                     let x = f / hz;
                     let y = 1. - x * x;
                     let size = lane[i] * x / (y * y + (x / q).powi(2));
@@ -429,7 +448,7 @@ impl Sustained {
         self.wave = Period::new(&partials[..count], v.phase);
         // Noise of the same power in any band and at any sample rate.
         let tone = (power * crowd).sqrt() * scale[1];
-        let bands = v.air.bands.map(|(hz, q, gain)| {
+        let bands = v.air.bands.map(|Resonance { hz, q, gain }| {
             let width = 1.05 * hz.min(n.rate * 0.4) / (q * n.rate);
             tone * gain / (q * width.sqrt())
         });
@@ -439,7 +458,6 @@ impl Sustained {
         }
     }
 
-    // Everything slower than a chunk: breath, hand and voice of the player.
     fn steer(&mut self) -> Aim {
         let v = &self.voicing;
         let t = self.time;
@@ -490,7 +508,6 @@ impl Sustained {
             p.dx = (base * p.ratio * (1. + away * 0.00057779)).min(0.45);
             p.gain = p.weight * ease((t - p.late) / 0.02 + if p.late == 0. { 1. } else { 0. });
         }
-        // The first player leads the common changes of pressure.
         let wave = depth * sine(self.players[0].vibrato);
         let steady = v.hold.0 + (1. - v.hold.0) * (-t / v.hold.1).exp();
         let swell = v.swell * arc * (0.4 + 0.6 * motion);
@@ -569,8 +586,6 @@ impl Sustained {
         }
     }
 
-    // Players side by side. Singers keep a throat each, a section goes to the
-    // two sides of its resonances.
     fn crowd(
         &mut self,
         before: &[Player; 8],

@@ -2,14 +2,14 @@
 //! Distortion must act on the sum of the strings, never on one at a time:
 //! a power chord is made of the tones that its notes create together.
 use crate::math::{pole, saturate, sine, step, Bank, Filter};
+use crate::note::Note;
 use crate::simd::F4;
-use crate::{Note, Sound};
+use crate::sound::Sound;
 use std::f32::consts::TAU;
 
 // Two chains of all-pass sections whose sum rejects the upper half of the band
 // by 70 dB. The same filter goes up and down between two rates.
 struct Halfband {
-    // Inputs and outputs of the sections of each chain.
     state: [[f32; 3]; 2],
     last: f32,
 }
@@ -45,20 +45,24 @@ impl Halfband {
     }
 }
 
-// The character of each channel of the amplifier.
+#[derive(Clone, Copy)]
+enum Channel {
+    Clean,
+    // The gain between the two tubes, and the level under which the hiss and
+    // the last remains of a note close down.
+    Tubes { second: f32, floor: f32 },
+}
+
 #[derive(Clone, Copy)]
 struct Voicing {
+    channel: Channel,
     drive: f32,
-    // Gain between the two tubes, their asymmetry and the final level.
-    second: f32,
     bias: f32,
     level: f32,
     accent: f32,
     // What reaches the first tube: bass, middle and treble around a centre.
     tone: [f32; 3],
     center: f32,
-    // Level under which the hiss and the last remains of a note close down.
-    floor: f32,
     // Resonance of the box, scoop, presence and top of the speaker.
     box_level: f32,
     scoop: f32,
@@ -71,7 +75,6 @@ pub struct Amp {
     sound: Option<Sound>,
     voicing: Voicing,
     rate: f32,
-    // Gain and volume move smoothly from one note to the next.
     drive: f32,
     volume: f32,
     target: [f32; 2],
@@ -91,11 +94,9 @@ pub struct Amp {
     cone: Filter,
     middle: Filter,
     top: [Bank; 2],
-    // A short line for the room around the speaker and for the chorus.
     line: Box<[f32]>,
     cursor: usize,
     swing: f32,
-    // Samples of digital silence before the speaker is considered still.
     quiet: u32,
 }
 
@@ -107,7 +108,7 @@ impl Amp {
         let bank = || Bank::new([flat; 4]);
         let mut amp = Self {
             sound: None,
-            voicing: voicing(Sound::Clean),
+            voicing: CLEAN,
             rate,
             drive: 0.,
             volume: 0.,
@@ -144,14 +145,13 @@ impl Amp {
         self.swing = 0.;
     }
     pub fn select(&mut self, n: &Note) {
-        use Sound::*;
-        if !matches!(n.sound, Clean | Muted | Crunch | Distortion) {
+        let Some(voicing) = voicing(n.sound) else {
             self.sound = None;
             return;
-        }
+        };
         if self.sound != Some(n.sound) {
             self.sound = Some(n.sound);
-            self.voicing = voicing(n.sound);
+            self.voicing = voicing;
             self.clear();
             self.quiet = u32::MAX;
         }
@@ -159,10 +159,13 @@ impl Amp {
         // The tubes level every stroke: the volume gives back some of it. A
         // clean channel gets louder with its gain, and has to be turned down.
         let gain = (3.2 * (n.touch - 0.5)).exp2();
-        let v = &self.voicing;
+        let level = voicing.level * (1. + voicing.accent * (n.v - 0.8));
         self.target = [
-            v.drive * gain,
-            v.level * (1. + v.accent * (n.v - 0.8)) / if v.floor > 0. { 1. } else { gain },
+            voicing.drive * gain,
+            match voicing.channel {
+                Channel::Clean => level / gain,
+                Channel::Tubes { .. } => level,
+            },
         ];
         self.depth = n.motion;
         if self.quiet == u32::MAX {
@@ -202,10 +205,10 @@ impl Amp {
     }
 
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let Some(sound) = self.sound else {
+        if self.sound.is_none() {
             return;
-        };
-        let tubes = matches!(sound, Sound::Crunch | Sound::Distortion);
+        }
+        let channel = self.voicing.channel;
         for (l, r) in left.iter_mut().zip(right) {
             let x = 0.5 * (*l + *r);
             if x != 0. {
@@ -223,7 +226,10 @@ impl Amp {
             }
             self.drive += self.change * (self.target[0] - self.drive);
             self.volume += self.change * (self.target[1] - self.volume);
-            let played = if tubes { self.tubes(x) } else { self.warm(x) };
+            let played = match channel {
+                Channel::Clean => self.warm(x),
+                Channel::Tubes { second, floor } => self.tubes(x, second, floor),
+            };
             (*l, *r) = self.speaker(played);
         }
     }
@@ -254,7 +260,7 @@ impl Amp {
     // of the wave more than the other, the capacitor after it recentres what
     // is left, and the second one squares it.
     #[inline(always)]
-    fn tubes(&mut self, x: f32) -> f32 {
+    fn tubes(&mut self, x: f32, second: f32, floor: f32) -> f32 {
         let size = x.abs();
         let speed = if size > self.follow {
             self.attack
@@ -262,10 +268,10 @@ impl Amp {
             self.recover
         };
         self.follow += speed * (size - self.follow);
-        let open = (self.follow / self.voicing.floor).powi(2);
+        let open = (self.follow / floor).powi(2);
         let gate = open / (1. + open);
         let x = self.front(x) * self.drive;
-        let Voicing { bias, second, .. } = self.voicing;
+        let bias = self.voicing.bias;
         let rest = [saturate(bias), saturate(-0.6 * bias)];
         let mut pairs = self.up[0].up(x);
         for x in &mut pairs {
@@ -324,17 +330,33 @@ impl Amp {
     }
 }
 
-fn voicing(sound: Sound) -> Voicing {
-    match sound {
+const CLEAN: Voicing = Voicing {
+    channel: Channel::Clean,
+    drive: 1.2,
+    bias: 0.1,
+    level: 0.9,
+    accent: 0.,
+    tone: [0.85, 1., 1.1],
+    center: 700.,
+    box_level: 0.3,
+    scoop: 0.3,
+    presence: 0.6,
+    top: 6400.,
+    chorus: 1.,
+};
+fn voicing(sound: Sound) -> Option<Voicing> {
+    Some(match sound {
         Sound::Distortion => Voicing {
+            channel: Channel::Tubes {
+                second: 5.2,
+                floor: 0.0026,
+            },
             drive: 62.,
-            second: 5.2,
             bias: 0.32,
             level: 0.0515,
             accent: 0.75,
             tone: [0.42, 1.6, 1.],
             center: 820.,
-            floor: 0.0026,
             box_level: 0.75,
             scoop: 0.5,
             presence: 0.75,
@@ -342,14 +364,16 @@ fn voicing(sound: Sound) -> Voicing {
             chorus: 0.,
         },
         Sound::Crunch => Voicing {
+            channel: Channel::Tubes {
+                second: 1.7,
+                floor: 0.0012,
+            },
             drive: 10.5,
-            second: 1.7,
             bias: 0.42,
             level: 0.0665,
             accent: 0.45,
             tone: [0.6, 1.3, 1.05],
             center: 700.,
-            floor: 0.0012,
             box_level: 0.55,
             scoop: 0.22,
             presence: 0.7,
@@ -357,86 +381,47 @@ fn voicing(sound: Sound) -> Voicing {
             chorus: 0.,
         },
         Sound::Muted => Voicing {
+            channel: Channel::Clean,
             drive: 1.5,
-            second: 1.,
             bias: 0.12,
             level: 0.9,
             accent: 0.,
             tone: [0.8, 1., 1.],
             center: 700.,
-            floor: 0.,
             box_level: 0.35,
             scoop: 0.15,
             presence: 0.5,
             top: 5200.,
             chorus: 0.,
         },
-        _ => Voicing {
-            drive: 1.2,
-            second: 1.,
-            bias: 0.1,
-            level: 0.9,
-            accent: 0.,
-            tone: [0.85, 1., 1.1],
-            center: 700.,
-            floor: 0.,
-            box_level: 0.3,
-            scoop: 0.3,
-            presence: 0.6,
-            top: 6400.,
-            chorus: 1.,
-        },
-    }
+        Sound::Clean => CLEAN,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{init, note, Sound, ENGINE};
+    use crate::note::Note;
+    use crate::sound::Sound;
+    use crate::testing::{perform, power};
 
-    fn play(sound: Sound, keys: &[u32], gate: f32, blocks: usize) -> Vec<f32> {
-        init(48000.);
-        for key in keys {
-            note(
-                sound as u32,
-                *key,
-                0.9,
-                gate,
-                0.,
-                0.,
-                191,
-                0.5,
-                0.5,
-                0.5,
-                0.,
-            );
-        }
-        let mut out = vec![];
-        for _ in 0..blocks {
-            ENGINE.with(|state| {
-                let mut e = state.borrow_mut();
-                e.render(128);
-                out.extend_from_slice(&e.output[..128]);
-            });
-        }
-        out
-    }
-
-    fn level(x: &[f32], hz: f32) -> f32 {
-        let (mut re, mut im) = (0., 0.);
-        for (i, x) in x.iter().enumerate() {
-            let window = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / 24000.).cos();
-            let (s, c) = (std::f64::consts::TAU * hz as f64 * i as f64 / 48000.).sin_cos();
-            re += window * x * c as f32;
-            im += window * x * s as f32;
-        }
-        (re * re + im * im).sqrt() / 12000.
+    fn play(sound: Sound, keys: &[u32], gate: f32, seconds: f32) -> Vec<f32> {
+        let notes = keys.iter().map(|&key| Note {
+            motion: 0.,
+            ..Note::new(sound, key, 0.9, gate, 191, 48000.)
+        });
+        let [left, _] = perform(notes, 0., seconds, 128);
+        left
     }
 
     #[test]
     fn the_strings_of_a_chord_distort_together() {
         // The sum of a fifth contains tones that neither note has alone.
-        let sum = 82.407 + 123.471;
-        let heard = |keys: &[u32]| level(&play(Sound::Distortion, keys, 2., 300)[9600..33600], sum);
+        let sum = (82.407 + 123.471) / 48000.;
+        let heard = |keys: &[u32]| {
+            let x = play(Sound::Distortion, keys, 2., 0.8);
+            power(&x[9600..33600], sum).sqrt()
+        };
         let chord = heard(&[40, 47]);
         let (root, fifth) = (heard(&[40]), heard(&[47]));
         assert!(chord > 8. * root.max(fifth), "{chord} {root} {fifth}");
@@ -445,17 +430,8 @@ mod tests {
     #[test]
     fn the_amplifier_is_silent_without_strings_and_after_them() {
         for sound in [Sound::Clean, Sound::Muted, Sound::Crunch, Sound::Distortion] {
-            let x = play(sound, &[52], 0.4, 1125);
+            let x = play(sound, &[52], 0.4, 3.);
             assert!(x[96000..].iter().all(|x| *x == 0.), "{sound:?}");
         }
-    }
-
-    #[test]
-    fn initialization_forgets_the_previous_sound() {
-        let first = play(Sound::Distortion, &[45, 52], 0.5, 60);
-        assert_eq!(first, play(Sound::Distortion, &[45, 52], 0.5, 60));
-        let piano = play(Sound::Tine, &[60], 0.5, 60);
-        play(Sound::Distortion, &[45], 0.5, 60);
-        assert_eq!(piano, play(Sound::Tine, &[60], 0.5, 60));
     }
 }

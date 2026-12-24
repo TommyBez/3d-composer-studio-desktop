@@ -44,12 +44,8 @@ struct ExpressionPanel: View {
             }
             .frame(height: 151)
             HStack(spacing: 8) {
-                if lane == .pitch {
-                    action("Vibrato", .vibrato)
-                    action("Slide in", .slide)
-                } else {
-                    action("Crescendo", .crescendo)
-                    action("Swell", .swell)
+                ForEach(ExpressionCurve.Shape.allCases.filter { $0.lane == lane }, id: \.self) { shape in
+                    action(shape == .slide ? "Slide in" : shape.rawValue.capitalized, shape)
                 }
                 Spacer()
                 Button {

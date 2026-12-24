@@ -1,19 +1,21 @@
 import Foundation
 import Synchronization
 
-/// A single, atomic binary property list. The take contains source PCM and
-/// processing decisions, never a path that could initiate another read on open.
 package struct Project: Codable, Sendable {
+    package static let identifier = "studio.orbita.project"
+    package static let fileExtension = "orbita"
+    private static let version = 1
+    private static let maxBytes = 750_000_000
+    private static let limit = "\(maxBytes / 1_000_000) MB"
     private let format: String
     private let version: Int
     package var session: Session
-    // Only private recovery snapshots include this flag. No project stores a writable path.
     package private(set) var recoveryModified: Bool?
 
     package init(_ session: Session, recoveryModified: Bool? = nil) {
         self.recoveryModified = recoveryModified
-        format = "studio.orbita.project"
-        version = 1
+        format = Self.identifier
+        version = Self.version
         self.session = session
     }
     package func data() throws -> Data {
@@ -21,8 +23,8 @@ package struct Project: Codable, Sendable {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let result = try encoder.encode(self)
-        guard result.count <= 750_000_000 else {
-            throw StudioError.message("The project exceeds 750 MB. Export some recordings separately first.")
+        guard result.count <= Self.maxBytes else {
+            throw StudioError.message("The project exceeds \(Self.limit). Export some recordings separately first.")
         }
         return result
     }
@@ -33,21 +35,20 @@ package struct Project: Codable, Sendable {
         try checked(data).session
     }
     private static func checked(_ data: Data) throws -> Project {
-        guard data.count <= 750_000_000 else {
+        guard data.count <= maxBytes else {
             throw StudioError.message("This project is too large to open safely.")
         }
         let value = try PropertyListDecoder().decode(Self.self, from: data)
-        guard value.format == "studio.orbita.project", value.version == 1 else {
+        guard value.format == identifier, value.version == version else {
             throw StudioError.message("This project was created with an incompatible version of Orbita.")
         }
         let result = try value.session.validated()
         for track in result.tracks {
             guard let clip = track.take else { continue }
             let valid = clip.source.withUnsafeBytes { bytes in
-                stride(from: 0, to: bytes.count, by: 4)
+                stride(from: 0, to: bytes.count, by: MemoryLayout<Float>.size)
                     .allSatisfy {
-                        let x = bytes.loadUnaligned(fromByteOffset: $0, as: Float.self)
-                        return x.isFinite && abs(x) <= 16
+                        Recording.amplitude.contains(bytes.loadUnaligned(fromByteOffset: $0, as: Float.self))
                     }
             }
             if !valid { throw StudioError.message("The audio recording contains invalid samples.") }
@@ -59,11 +60,11 @@ package struct Project: Codable, Sendable {
     }
     package static func open(_ url: URL) throws -> (project: Project, imported: Bool) {
         let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        guard info.isRegularFile == true, (info.fileSize ?? Int.max) <= 750_000_000 else {
-            throw StudioError.message("Choose an Orbita project or MIDI file up to 750 MB.")
+        guard info.isRegularFile == true, (info.fileSize ?? Int.max) <= maxBytes else {
+            throw StudioError.message("Choose an Orbita project or MIDI file up to \(limit).")
         }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        if data.starts(with: [0x4D, 0x54, 0x68, 0x64]) {
+        if data.starts(with: MIDI.header) {
             return (
                 Project(
                     try MIDI.decode(data, title: String(url.deletingPathExtension().lastPathComponent.prefix(80)))),
@@ -74,34 +75,6 @@ package struct Project: Codable, Sendable {
     }
 }
 
-package enum OutputFile {
-    package static func title(_ text: String) -> String {
-        let safe = text.components(separatedBy: CharacterSet(charactersIn: "\\/:").union(.controlCharacters))
-            .joined(separator: "-")
-        var result = ""
-        for character in safe.prefix(60) {
-            guard result.utf8.count + character.utf8.count <= 190 else { break }
-            result.append(character)
-        }
-        return result.isEmpty || result.allSatisfy({ $0.isWhitespace || $0 == "." }) ? "Untitled" : result
-    }
-
-    /// Stage a new media file beside its destination to preserve the original on cancellation.
-    package static func staging(_ url: URL) -> URL {
-        url.deletingLastPathComponent().appendingPathComponent(".orbita-\(UUID().uuidString)")
-            .appendingPathExtension(url.pathExtension)
-    }
-    package static func install(_ temp: URL, to url: URL) throws {
-        if FileManager.default.fileExists(atPath: url.path) {
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: temp)
-        } else {
-            try FileManager.default.moveItem(at: temp, to: url)
-        }
-    }
-}
-
-/// Encode without holding the gate. The final atomic replacement and the
-/// issuing of a newer ticket are serialized, including the last write at quit.
 package final class RecoveryStore: Sendable {
     private let generation = Mutex<UInt64>(0)
     private let destination: URL

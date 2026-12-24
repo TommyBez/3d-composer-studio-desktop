@@ -2,59 +2,63 @@ import Music
 import SwiftUI
 
 struct Workspace: View {
-    @Bindable var studio: Studio
+    let studio: Studio
     @State private var hStart: CGFloat?
     @State private var splitHover = false
     @State private var hoverProjection = false
+    private var layout: Layout { studio.layout }
     var body: some View {
         GeometryReader { geo in
             let rail = (geo.size.width * 0.19).clamped(230, 280)
             let height = geo.size.height
             let lower =
-                studio.stageHidden ? height - 66 : min(max(studio.editorHeight, 195), max(205, height * 0.62))
+                layout.stageHidden
+                ? height - Transport.height - Line.height
+                : layout.editorHeight.clamped(to: Layout.editorHeights(in: height))
             VStack(spacing: 0) {
-                if !studio.immersive {
+                if !layout.immersive {
                     Transport(studio: studio, width: geo.size.width, rail: rail)
                     Line()
                 }
                 HStack(spacing: 0) {
-                    if !studio.immersive && !studio.tracksHidden {
+                    if !layout.immersive && !layout.tracksHidden {
                         ChannelList(studio: studio).frame(width: rail)
                         Rectangle().fill(Color.hair).frame(width: 1)
                     }
                     VStack(spacing: 0) {
-                        if !studio.stageHidden || studio.immersive {
+                        if !layout.stageHidden || layout.immersive {
                             StageSurface(studio: studio).frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .overlay(alignment: .top) {
-                                    if !studio.immersive {
+                                    if !layout.immersive {
                                         StageHeader(studio: studio).padding(.horizontal, 18).padding(.top, 16)
                                     }
                                 }
                                 .overlay(alignment: .bottom) {
-                                    if !studio.immersive || studio.captureMode != nil || studio.composing
-                                        || studio.processingSpeech
-                                    {
+                                    if !layout.immersive || studio.voice.isActive {
                                         CommandBar(studio: studio).padding(.horizontal, 24).padding(.bottom, 19)
                                     }
                                 }
                                 .overlay(alignment: .bottom) {
-                                    if !studio.immersive { Feedback(studio: studio).padding(.bottom, 86) }
+                                    if !layout.immersive { Feedback(studio: studio).padding(.bottom, 86) }
                                 }
                                 .overlay(alignment: .topTrailing) {
-                                    if studio.immersive {
+                                    if layout.immersive {
                                         Glyph(
-                                            "arrow.down.right.and.arrow.up.left", "Exit immersive view (Esc)",
+                                            "arrow.down.right.and.arrow.up.left",
+                                            Command.escape.hint("Exit immersive view"),
                                             size: 16, box: 30, base: .white
-                                        ) { studio.immersive = false }
-                                        .hud(4).padding(18).opacity(hoverProjection ? 1 : 0.03)
+                                        ) { layout.immersive = false }
+                                        .padding(4)
+                                        .plate(.black.opacity(0.36), radius: 12, outline: .white.opacity(0.12))
+                                        .padding(18).opacity(hoverProjection ? 1 : 0.03)
                                         .onHover { hoverProjection = $0 }
                                     }
                                 }
                         }
-                        if !studio.immersive && studio.editorVisible {
+                        if !layout.immersive && layout.editorVisible {
                             Editor(studio: studio).frame(height: lower)
                                 .overlay(alignment: .top) {
-                                    if !studio.stageHidden {
+                                    if !layout.stageHidden {
                                         ZStack {
                                             Rectangle().fill(splitHover ? Color.lime.opacity(0.65) : Color.hair)
                                                 .frame(height: 1)
@@ -72,20 +76,20 @@ struct Workspace: View {
                                             DragGesture(minimumDistance: 1)
                                                 .onChanged { value in
                                                     if hStart == nil { hStart = lower }
-                                                    studio.editorHeight =
+                                                    layout.editorHeight =
                                                         ((hStart ?? lower) - value.translation.height)
-                                                        .clamped(195, max(205, height * 0.62))
+                                                        .clamped(to: Layout.editorHeights(in: height))
                                                 }
                                                 .onEnded { _ in hStart = nil })
                                     }
                                 }
                                 .overlay(alignment: .top) {
-                                    if studio.stageHidden { Feedback(studio: studio).padding(.top, 47) }
+                                    if layout.stageHidden { Feedback(studio: studio).padding(.top, 47) }
                                 }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if !studio.immersive && studio.inspector {
+                    if !layout.immersive && layout.inspection != nil {
                         Rectangle().fill(Color.hair).frame(width: 1)
                         Inspector(studio: studio)
                     }
@@ -94,7 +98,7 @@ struct Workspace: View {
             .background(Color.shell).foregroundStyle(Color.bright)
         }
         .ignoresSafeArea().preferredColorScheme(.dark).tint(.lime)
-        .sheet(item: $studio.panel) { panel in
+        .sheet(item: Bindable(layout).panel) { panel in
             PanelRoot(studio: studio, panel: panel).preferredColorScheme(.dark).tint(.lime)
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -102,7 +106,7 @@ struct Workspace: View {
             _ = first.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
                 Task { @MainActor in
-                    if ["mid", "midi", "orbita"].contains(url.pathExtension.lowercased()) {
+                    if ([Project.fileExtension] + MIDI.fileExtensions).contains(url.pathExtension.lowercased()) {
                         studio.openProject(url)
                     } else {
                         studio.importAudio(url)
@@ -117,18 +121,18 @@ struct Workspace: View {
 struct Feedback: View {
     let studio: Studio
     var body: some View {
-        if let progress = studio.exportProgress {
+        if let progress = studio.exportJob.progress {
             HStack(spacing: 10) {
-                Text(studio.exportLabel)
+                Text(studio.exportJob.label)
                 ProgressView(value: progress).frame(width: 114)
-                Button("Cancel") { studio.exporting?.cancel() }.buttonStyle(.plain).foregroundStyle(Color.lime)
+                Button("Cancel") { studio.exportJob.cancel() }.buttonStyle(.plain).foregroundStyle(Color.lime)
             }
             .font(.ui(12, .medium)).padding(.horizontal, 13).frame(height: 34)
             .plate(.well.opacity(0.96), radius: 14)
-        } else if studio.processingTakes || studio.loadingInstruments {
+        } else if studio.publisher.preparing || studio.loadingInstruments {
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
-                Text(studio.processingTakes ? "Rendering vocals…" : "Loading instruments…")
+                Text(studio.publisher.preparing ? "Rendering vocals…" : "Loading instruments…")
             }
             .font(.ui(12, .medium)).padding(.horizontal, 11).frame(height: 32)
             .plate(.well.opacity(0.94), radius: 14)
@@ -151,19 +155,18 @@ struct CommandBar: View {
     @Bindable var studio: Studio
     @FocusState private var focus: Bool
     @State private var voiceOptions = false
-    var busy: Bool { studio.composing || studio.processingSpeech }
     var canSend: Bool { !studio.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var body: some View {
         HStack(spacing: 11) {
-            if let mode = studio.captureMode {
-                Listening(studio: studio, mode: mode)
-            } else if busy {
+            if let mode = studio.voice.captureMode {
+                Listening(voice: studio.voice, mode: mode)
+            } else if studio.voice.isWorking {
                 ProgressView().controlSize(.small).padding(.leading, 8)
-                Text(studio.composing ? "Composing…" : "Processing audio…")
+                Text(studio.voice.composing ? "Composing…" : "Processing audio…")
                     .font(.ui(13, .semibold)).foregroundStyle(Color.lime)
-                Text(studio.transcript).font(.ui(13)).lineLimit(1).foregroundStyle(Color.quiet)
+                Text(studio.voice.transcript).font(.ui(13)).lineLimit(1).foregroundStyle(Color.quiet)
                 Spacer(minLength: 0)
-                Glyph("xmark", "Cancel (Esc)", size: 14, base: .bright) { studio.cancelCommand() }
+                Glyph("xmark", Command.escape.hint("Cancel"), size: 14, base: .bright) { studio.voice.cancel() }
             } else {
                 TextField("", text: $studio.prompt)
                     .overlay(alignment: .leading) {
@@ -178,10 +181,11 @@ struct CommandBar: View {
                         }
                     }
                     .focused($focus).textFieldStyle(.plain).font(.ui(14)).foregroundStyle(.white)
-                    .accessibilityLabel("Compose in English or Italian").help("Compose (⌘K)")
+                    .accessibilityLabel("Compose in English or Italian").help(Command.composer.hint())
                     .padding(.leading, 8)
                     .onSubmit { if canSend { dispatch() } }
-                    .onChange(of: studio.promptFocus) { _, _ in focus = true }
+                    .onAppear(perform: takeFocus)
+                    .onChange(of: studio.layout.composerWantsFocus, takeFocus)
                     .onExitCommand { focus = false }
                 if canSend {
                     Button {
@@ -195,9 +199,9 @@ struct CommandBar: View {
                 }
                 ThinRule(h: 19)
                 HStack(spacing: 0) {
-                    Glyph("mic.fill", "Voice command (V)", size: 17, box: 32, base: .lime) {
+                    Glyph("mic.fill", Command.voice.hint(), size: 17, box: 32, base: .lime) {
                         focus = false
-                        studio.listen()
+                        studio.voice.listen()
                     }
                     Button {
                         voiceOptions.toggle()
@@ -210,17 +214,17 @@ struct CommandBar: View {
                             Button {
                                 voiceOptions = false
                                 focus = false
-                                studio.listen(.command, handsFree: true)
+                                studio.voice.listen(.command, handsFree: true)
                             } label: {
                                 Label("Hands-free commands", systemImage: "waveform")
                             }
                             .buttonStyle(.plain)
                             Line()
-                            ForEach([CaptureMode.melody, .bass, .rhythm, .vocal], id: \.self) { mode in
+                            ForEach(CaptureMode.takes, id: \.self) { mode in
                                 Button {
                                     voiceOptions = false
                                     focus = false
-                                    studio.listen(mode)
+                                    studio.voice.listen(mode)
                                 } label: {
                                     Label(mode.label, systemImage: "mic")
                                 }
@@ -229,7 +233,7 @@ struct CommandBar: View {
                             Line()
                             Button {
                                 voiceOptions = false
-                                studio.panel = .options
+                                studio.layout.panel = .settings
                             } label: {
                                 Label("Voice settings…", systemImage: "gearshape")
                             }
@@ -249,22 +253,26 @@ struct CommandBar: View {
         )
         .shadow(color: .black.opacity(0.48), radius: 21, y: 6)
     }
+    private func takeFocus() {
+        guard studio.layout.composerWantsFocus else { return }
+        studio.layout.composerWantsFocus = false
+        focus = true
+    }
     private func dispatch() {
         focus = false
-        studio.send(studio.prompt)
+        studio.voice.send(studio.prompt)
     }
 }
 private struct Listening: View {
-    let studio: Studio
+    let voice: VoiceSession
     let mode: CaptureMode
     var body: some View {
-        let monitor = studio.monitor
         Circle().fill(Color.alert).frame(width: 10, height: 10).shadow(color: .alert, radius: 5)
             .padding(.horizontal, 8)
         Text(
-            monitor.countdown > 0
-                ? "Start in \(monitor.countdown)"
-                : studio.continuous && mode == .command ? "Hands-free" : mode.label
+            voice.countdown > 0
+                ? "Start in \(voice.countdown)"
+                : voice.continuous && mode == .command ? "Hands-free" : mode.label
         )
         .font(.ui(13, .semibold)).lineLimit(1)
         if mode == .command {
@@ -272,19 +280,19 @@ private struct Listening: View {
                 .font(.ui(13)).foregroundStyle(Color.quiet)
                 .help("Transcribing voice commands in the cloud")
         }
-        if studio.composing || studio.processingSpeech { ProgressView().controlSize(.small) }
-        if !studio.transcript.isEmpty {
-            Text(studio.transcript).font(.ui(13)).foregroundStyle(Color.quiet).lineLimit(1)
+        if voice.isWorking { ProgressView().controlSize(.small) }
+        if !voice.transcript.isEmpty {
+            Text(voice.transcript).font(.ui(13)).foregroundStyle(Color.quiet).lineLimit(1)
         }
-        if !studio.voiceQueue.isEmpty {
-            Text("+\(studio.voiceQueue.count)").font(.digits(11)).foregroundStyle(Color.lime)
+        if !voice.queue.isEmpty {
+            Text("+\(voice.queue.count)").font(.digits(11)).foregroundStyle(Color.lime)
                 .help("Commands waiting for the current edit")
         }
         Spacer()
-        if monitor.countdown == 0 {
+        if voice.countdown == 0 {
             HStack(spacing: 2) {
-                ForEach(monitor.input.indices, id: \.self) { i in
-                    let peak = monitor.input[i]
+                ForEach(voice.input.indices, id: \.self) { i in
+                    let peak = voice.input[i]
                     let height = min(1, max(0, 1 + 20 * log10(max(peak, 0.0001)) / 54))
                     Capsule().fill(peak >= 0.999 ? Color.alert : Color.lime)
                         .frame(width: 2, height: 3 + CGFloat(height) * 25)
@@ -293,13 +301,12 @@ private struct Listening: View {
             .frame(width: 56, height: 30)
             .accessibilityLabel("Microphone level")
             if mode != .command {
-                Text(String(format: "%.1fs", monitor.recordingSeconds)).font(.digits(11)).frame(width: 42)
+                Text(String(format: "%.1fs", voice.recordingSeconds)).font(.digits(11)).frame(width: 42)
             }
         }
-        Glyph("xmark", "Discard recording", size: 13, box: 26) { studio.cancelCommand() }
+        Glyph("xmark", "Discard recording", size: 13, box: 26) { voice.cancel() }
         Button {
-            studio.continuous = false
-            studio.microphone?.stop()
+            voice.finish(resuming: false)
         } label: {
             Image(systemName: "stop.fill").font(.ui(13)).foregroundStyle(Color.bright).frame(width: 32, height: 32)
                 .background(Color.alert, in: Circle())

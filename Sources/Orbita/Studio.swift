@@ -2,27 +2,7 @@ import AVFoundation
 import AppKit
 import Music
 import StageKit
-import SwiftUI
 
-enum WorkspaceTab: String, CaseIterable {
-    case arrangement = "Arrangement"
-    case piano = "Piano Roll"
-    case mixer = "Mixer"
-    var icon: String {
-        switch self {
-        case .arrangement: "rectangle.split.3x1"
-        case .piano: "pianokeys"
-        case .mixer: "slider.vertical.3"
-        }
-    }
-}
-enum Panel: Identifiable, Equatable {
-    case instruments(String?)
-    case library
-    case harmony(Int)
-    case inspector, options, save, name, capture, input, guide
-    var id: String { String(describing: self) }
-}
 struct Message: Identifiable {
     let id = UUID()
     let title: String
@@ -31,10 +11,7 @@ struct Message: Identifiable {
 @MainActor @Observable
 final class Monitor {
     var position: Double = 0
-    var levels = [Float](repeating: 0, count: 66)
-    var input = InputMeter().peaks
-    var countdown = 0
-    var recordingSeconds: Double = 0
+    var levels = [Float](repeating: 0, count: AudioDevice.meterCount)
     func sample(_ audio: AudioDevice?, framesPerBeat: Double, playing: Bool) {
         guard let audio else { return }
         if playing { position = Double(audio.frame) / framesPerBeat }
@@ -47,50 +24,6 @@ final class Monitor {
         if values != levels { levels = values }
     }
 }
-struct ClipKey: Hashable {
-    let id: UUID
-    // Copy-on-write PCM protects against two different projects reusing a take ID.
-    // Hash only its stable ID. Equality also compares the actual data.
-    let source: Data
-    let originalTempo: Double
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    let start, bpm, bar: Double
-    let frames: Int
-    let style: VocalStyle
-    let chords: [String]
-    init(_ take: Recording, _ session: Session) {
-        source = take.source
-        originalTempo = take.sourceBPM
-        id = take.id
-        start = take.start
-        bpm = session.bpm
-        frames = session.frames
-        style = take.style
-        bar = session.meter.bar
-        chords = take.style == .choir ? session.chords : []
-    }
-}
-actor ClipLibrary {
-    private var prepared: [ClipKey: NativeClip] = [:]
-    func clips(_ song: Session) throws -> [String: NativeClip] {
-        var next = [ClipKey: NativeClip]()
-        var result = [String: NativeClip]()
-        for t in song.tracks {
-            guard let take = t.take else { continue }
-            try Task.checkCancellation()
-            let key = ClipKey(take, song)
-            if let clip = prepared[key] ?? next[key] {
-                next[key] = clip
-            } else {
-                next[key] = try NativeClip(take, in: song)
-            }
-            result[t.id] = next[key]
-        }
-        try Task.checkCancellation()
-        prepared = next
-        return result
-    }
-}
 private struct Snapshot {
     let session: Session
     let name: String
@@ -99,46 +32,31 @@ private struct Snapshot {
     let time: Date
 }
 
+/// The document (song, history and selection), its playback, and the owners of everything around it.
 @MainActor @Observable
 final class Studio {
     private(set) var song: Session
     private(set) var revision: UInt64 = 1
     var selected: String?
     var selectedNotes = Set<UUID>()
-    var tab: WorkspaceTab = .arrangement
-    var panel: Panel?
-    var inspector = false
-    var masterInspector = false
-    var immersive = false
-    var stageHidden = false
-    var tracksHidden = true
-    var editorVisible = false
-    func focusComposer() {
-        stageHidden = false
-        immersive = false
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(75))
-            self?.promptFocus &+= 1
-        }
-    }
-    func toggleEditor() {
-        editorVisible.toggle()
-        if !editorVisible { stageHidden = false }
-    }
-    func reveal(_ mode: WorkspaceTab) {
-        tab = mode
-        editorVisible = true
-        immersive = false
-    }
-    func collapse() {
-        tracksHidden = true
-        editorVisible = false
-        inspector = false
-        stageHidden = false
-        masterInspector = false
-        panel = nil
-    }
-    var editorHeight: CGFloat = 254
+    private(set) var document: URL?
+    private(set) var dirty = false
+    @ObservationIgnored private var pristine: Session?
+    @ObservationIgnored private var before: [Snapshot] = []
+    @ObservationIgnored private var after: [Snapshot] = []
+    @ObservationIgnored private(set) var inFlightGeneration = UUID()
+    @ObservationIgnored var loadingProject = false
+
+    let environment: AppEnvironment
+    let layout = Layout()
+    let recovery: RecoveryAutosave
+    let publisher = ScorePublisher()
+    let exportJob = ExportJob()
+    @ObservationIgnored private(set) lazy var voice = VoiceSession(self)
+    @ObservationIgnored private(set) lazy var keyboard = Keyboard(studio: self)
+    let monitor = Monitor()
+    @ObservationIgnored var importJob: Task<Void, Never>?
+
     var lens = Lens()
     var focusLens = false
     var hoverNote: StageHit?
@@ -147,83 +65,50 @@ final class Studio {
     var noteLength: Double = 0.5
     var pen = false
     var zoom: CGFloat = 1
-    var loop = true { didSet { if !recordingTake { device?.setLoop(loop) } } }
-    var click = false { didSet { if microphone?.countingIn != true { device?.click(click) } } }
-    private(set) var engineReady = false
+    @ObservationIgnored var clipboard: [Note] = []
+    var prompt = ""
+    /// The part the composer talked about last.
+    var subject: String?
+    var notice: Message?
+    @ObservationIgnored private var notifier: Task<Void, Never>?
+
+    var loop = true { didSet { syncTransport() } }
+    var click = false { didSet { syncTransport() } }
+    private(set) var playing = false
     private(set) var loadingInstruments = false
     private var playRequested = false
     var transportActive: Bool { playing || playRequested }
-    var playing = false
-    var processingTakes = false
-    var notice: Message?
-    var document: URL?
-    var dirty = false
-    var saved = true
-    var recoveryBlocked = false
-    @ObservationIgnored var pristine: Session?
-    var prompt = ""
-    var promptFocus: UInt = 0
-    var composing = false
-    var subject: String?
-    #if DEBUG
-        @ObservationIgnored var completedTestCommands = 0
-    #endif
-    var microphoneID = UserDefaults.standard.string(forKey: "microphone") ?? "" {
-        didSet { if !testing { UserDefaults.standard.set(microphoneID, forKey: "microphone") } }
-    }
-    var exportProgress: Double?
-    var exportLabel = ""
-    var captureMode: CaptureMode?
-    var recordingTake: Bool { captureMode != nil && captureMode != .command }
-    var lastTake: DryTake?
-    var continuous = false
-    var processingSpeech = false
-    var voiceQueue = [SpokenRequest]()
-    var transcript = ""
-    var midiSources = 0
-    var recordMIDI = false
-    var followChords = false
-    var inputCorrection = UserDefaults.standard.double(forKey: "inputCorrection") {
-        didSet { if !testing { UserDefaults.standard.set(inputCorrection, forKey: "inputCorrection") } }
-    }
-    var monitor = Monitor()
-    let testing: Bool
-    let clipLibrary = ClipLibrary()
-    @ObservationIgnored var playback: Playback?
-    @ObservationIgnored var bank: SoundBank?
-    @ObservationIgnored var device: AudioDevice?
-    @ObservationIgnored private var clipMap: [String: NativeClip] = [:]
-    @ObservationIgnored private var preparing: [String: ClipKey]?
-    @ObservationIgnored private var clipSignature: [String: ClipKey] = [:]
-    @ObservationIgnored private var before: [Snapshot] = []
-    @ObservationIgnored private var after: [Snapshot] = []
-    @ObservationIgnored private var taken: URL?
+    private(set) var playback: Playback?
+    var engineReady: Bool { playback != nil }
+    @ObservationIgnored private(set) var bank: SoundBank?
+    var device: AudioDevice? { publisher.device }
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var notifier: Task<Void, Never>?
-    @ObservationIgnored private var prepare: Task<Void, Never>?
-    @ObservationIgnored private var captures: [NSObjectProtocol] = []
-    @ObservationIgnored var autosave: Task<Void, Never>?
-    @ObservationIgnored var editJob: Task<Void, Never>?
-    @ObservationIgnored var exporting: Task<Void, Never>?
-    @ObservationIgnored var importJob: Task<Void, Never>?
-    @ObservationIgnored var speechJob: Task<Void, Never>?
-    @ObservationIgnored weak var window: NSWindow?
-    @ObservationIgnored var microphone: Microphone?
-    @ObservationIgnored var keyboard: Keyboard?
-    @ObservationIgnored var projectScreen: NSWindow?
-    @ObservationIgnored var clipboard: [Note] = []
+    @ObservationIgnored private var configurationObserver: NSObjectProtocol?
     @ObservationIgnored private var preview: [Int: UUID] = [:]
     @ObservationIgnored private var lastTap = [Date]()
-    @ObservationIgnored var loadingProject = false
-    @ObservationIgnored var inFlightGeneration = UUID()
 
-    init(testing: Bool = false) {
-        self.testing = testing
-        self.song = Sessions.opening
-        self.selected = song.tracks.first?.id
-        self.pristine = song
+    var microphoneID: String { didSet { environment.settings?.set(microphoneID, forKey: "microphone") } }
+    var inputCorrection: Double {
+        didSet { environment.settings?.set(inputCorrection, forKey: "inputCorrection") }
+    }
+    var midiSources = 0
+    private(set) var recordMIDI = false
+    var followChords = false
+    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored var projectScreen: NSWindow?
+
+    init(_ environment: AppEnvironment) {
+        self.environment = environment
+        recovery = RecoveryAutosave(environment.recovery)
+        microphoneID = environment.settings?.string(forKey: "microphone") ?? ""
+        inputCorrection = environment.settings?.double(forKey: "inputCorrection") ?? 0
+        song = Sessions.opening
+        selected = song.tracks.first?.id
+        pristine = song
     }
     var track: Track? { song.tracks.first(where: { $0.id == selected }) }
+    /// The selected track, unless it is a recording.
+    var noteTrack: Track? { track.flatMap { $0.isAudio ? nil : $0 } }
     var index: Int? { song.index(selected) }
     var canUndo: Bool {
         _ = revision
@@ -235,17 +120,16 @@ final class Studio {
     }
     var bar: Int { min(song.bars - 1, max(0, Int(monitor.position / song.meter.bar))) }
     var grid: Double { snap ? quantize : 0 }
-    var readyForEdit: Bool { !processingTakes && !loadingProject }
 
     func boot() {
-        if !testing { reopen() }
+        reopen()
         loadInstruments()
         let pulse = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(pulse, forMode: .common)
         timer = pulse
-        if !testing { keyboard = Keyboard(studio: self) }
+        if environment.usesInputs { keyboard.open() }
     }
     private func loadInstruments() {
         guard !loadingInstruments, !engineReady else { return }
@@ -260,19 +144,17 @@ final class Studio {
                     .value
                 guard let self else { return }
                 self.bank = bank
-                self.device = device
+                self.publisher.device = device
                 if self.monitor.position > 0 {
                     device.seek(frame: Int((self.monitor.position * self.song.framesPerBeat).rounded()))
                 }
                 let play = Playback(device)
-                self.playback = play
                 self.schedule()
-                device.setLoop(self.loop)
-                device.click(self.click)
-                self.engineReady = true
+                self.syncTransport()
+                self.playback = play
                 self.loadingInstruments = false
                 self.registerAudio()
-                try play.start(silent: self.testing)
+                try play.start(silent: self.environment.isSilent)
                 self.resumePendingPlay()
             } catch {
                 self?.loadingInstruments = false
@@ -282,88 +164,54 @@ final class Studio {
         }
     }
     private func registerAudio() {
-        let config = NotificationCenter.default.addObserver(
+        configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let playback = self.playback, !playback.running else { return }
-                do { try playback.start(silent: self.testing) } catch {
+                do { try playback.start(silent: self.environment.isSilent) } catch {
                     self.pause()
                     self.fail(error)
                 }
             }
         }
-        captures.append(config)
     }
     func shutdown() {
-        for observer in captures { NotificationCenter.default.removeObserver(observer) }
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
         timer?.invalidate()
-        cancelCommand()
-        exporting?.cancel()
-        prepare?.cancel()
-        keyboard?.disconnect()
+        voice.cancel()
+        exportJob.cancel()
+        publisher.cancel()
+        keyboard.disconnect()
         playback?.stop()
-        autosave?.cancel()
+        recovery.cancel()
     }
     private func tick() {
         device?.collect()
         if playing && device?.playing == false {
-            keyboard?.releaseAll()
-            recordMIDI = false
+            stopMIDIRecording()
             playing = false
             monitor.position = 0
         }
         monitor.sample(device, framesPerBeat: song.framesPerBeat, playing: playing)
-        if let mic = microphone { mic.update() }
+        voice.update()
     }
-    func schedule() {
-        let newMap = Dictionary(
-            uniqueKeysWithValues: song.tracks.compactMap { track in
-                track.take.map { (track.id, ClipKey($0, song)) }
-            })
-        if newMap == clipSignature {
-            prepare?.cancel()
-            prepare = nil
-            preparing = nil
-            processingTakes = false
-            do {
-                try device?.update(song, clips: clipMap)
-                resumePendingPlay()
-            } catch {
-                playRequested = false
-                fail(error)
-            }
-            return
-        }
-        guard preparing != newMap else { return }
-        prepare?.cancel()
-        preparing = newMap
-        let current = song
-        processingTakes = true
-        prepare = Task { [weak self, clipLibrary] in
-            do {
-                let map = try await clipLibrary.clips(current)
-                guard let self, !Task.isCancelled else { return }
-                self.clipMap = map
-                self.clipSignature = newMap
-                try self.device?.update(self.song, clips: map)
-                self.processingTakes = false
-                self.prepare = nil
-                self.preparing = nil
-                self.resumePendingPlay()
-            } catch {
-                if !Task.isCancelled, let self {
-                    self.processingTakes = false
-                    self.prepare = nil
-                    self.preparing = nil
-                    self.playRequested = false
-                    // A broken recording must never leave the old project's audio playing.
-                    let usable = self.clipMap.filter { newMap[$0.key] == self.clipSignature[$0.key] }
-                    do { try self.device?.update(self.song, clips: usable) } catch { self.stop() }
-                    self.fail(error)
-                }
+    private func schedule() {
+        publisher.publish(song) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .ready: self.resumePendingPlay()
+            case .failed(let error, let mustStop):
+                self.playRequested = false
+                if mustStop { self.stop() }
+                self.fail(error)
             }
         }
+    }
+    /// A running take needs the loop, and its count-in needs the click, whatever the musician chose.
+    func syncTransport() {
+        device?.setLoop(loop || voice.isTakeRunning)
+        device?.click(click || voice.isCountingIn)
     }
 
     func show(_ title: String, error: Bool = false) {
@@ -381,11 +229,17 @@ final class Studio {
     func select(_ id: String?) {
         if selected != id { selectedNotes = [] }
         selected = id
-        masterInspector = false
+        if layout.inspection == .master { layout.inspection = .track }
     }
     func inspect(_ id: String?) {
-        if let id { select(id) } else { masterInspector = true }
-        inspector = true
+        if let id { select(id) }
+        layout.inspection = id == nil ? .master : .track
+    }
+    func focusComposer() {
+        layout.stageHidden = false
+        layout.immersive = false
+        // The bar has no text field while it shows a capture or an edit.
+        if !voice.isActive { layout.composerWantsFocus = true }
     }
     func edit(_ name: String, group: String? = nil, _ mutation: (inout Session) throws -> Void) {
         var next = song
@@ -399,7 +253,7 @@ final class Studio {
         edit(name, group: group) { body(&$0.tracks[i]) }
     }
     private func canApply(_ next: Session) -> Bool {
-        !(recordingTake || recordMIDI)
+        !(voice.isRecording || recordMIDI)
             || (next.meter == song.meter && next.bars == song.bars && next.bpm == song.bpm)
     }
     func apply(_ next: Session, name: String, group: String? = nil) throws {
@@ -420,7 +274,7 @@ final class Studio {
         let previous = song
         song = session
         if index == nil { select(song.tracks.first?.id) }
-        if tab == .piano && (track?.isAudio != false) { tab = .arrangement }
+        if layout.tab == .piano && noteTrack == nil { layout.tab = .arrangement }
         if !selectedNotes.isEmpty {
             selectedNotes.formIntersection(Set(track?.notes.map(\.id) ?? []))
         }
@@ -428,7 +282,7 @@ final class Studio {
             monitor.position = min(monitor.position, max(0, session.beats - 0.01))
         }
         revision &+= 1
-        dirty = pristine != session
+        dirty = pristine != song
         schedule()
         queueRecovery()
     }
@@ -455,75 +309,73 @@ final class Studio {
         show("Redid \(state.name)")
     }
     func load(_ session: Session, from url: URL? = nil, restored: Bool = false, modified: Bool = false) {
-        cancelCommand()
+        voice.reset()
         importJob?.cancel()
         pause()
         seek(0)
         inFlightGeneration = UUID()
         before.removeAll()
         after.removeAll()
-        lastTake = nil
         subject = nil
         selectedNotes = []
-        tab = .arrangement
         zoom = 1
         hoverNote = nil
-        collapse()
+        layout.reset()
         pen = false
-        immersive = false
         focusLens = false
         prompt = ""
-        transcript = ""
         notice = nil
-        prepare?.cancel()
-        preparing = nil
-        prepare = nil
-        clipSignature = [:]
-        clipMap = [:]
-        processingTakes = false
         song = session
-        if session.tracks.contains(where: \.isAudio) {
-            do { try device?.update(session) } catch { fail(error) }
-        }
+        do { try publisher.open(session) } catch { fail(error) }
         selected = song.tracks.first?.id
         revision &+= 1
-        document = url
         schedule()
-        dirty = modified
+        document = url
         pristine = modified ? nil : session
+        dirty = pristine != song
         if !restored { queueRecovery() }
+    }
+    func markSaved(to url: URL) {
+        document = url
+        pristine = song
+        dirty = false
     }
     func toggle() { if transportActive { pause() } else { play() } }
     private func resumePendingPlay() {
-        if playRequested && engineReady && !processingTakes { play() }
+        if playRequested && engineReady && !publisher.preparing { play() }
     }
     func play() {
         guard !playing else { return }
-        guard engineReady, let playback, !processingTakes else {
+        guard let playback, !publisher.preparing else {
             playRequested = true
             loadInstruments()
             return
         }
         playRequested = false
         do {
-            if !playback.running { try playback.start(silent: testing) }
+            if !playback.running { try playback.start(silent: environment.isSilent) }
             device?.playing = true
             playing = true
         } catch { fail(error) }
     }
-    func finishTake() {
-        if recordingTake {
-            continuous = false
-            microphone?.stop()
-        }
+    private func finishTake() { if voice.isRecording { voice.finish(resuming: false) } }
+    /// Held MIDI notes enter the song only when released, with the length they have at that moment. Call this before
+    /// moving or stopping the transport, and before reading the song to save, close or replace it.
+    func commitHeldNotes() { keyboard.releaseAll() }
+    func startMIDIRecording() {
+        recordMIDI = true
+        play()
+    }
+    func stopMIDIRecording() {
+        commitHeldNotes()
+        recordMIDI = false
     }
     func pause() {
         playRequested = false
         finishTake()
-        keyboard?.releaseAll()
+        stopMIDIRecording()
         device?.playing = false
         playing = false
-        recordMIDI = false
     }
     func stop() {
         pause()
@@ -532,7 +384,7 @@ final class Studio {
     func seek(_ beat: Double, countIn: Bool = false) {
         if !countIn {
             finishTake()
-            keyboard?.releaseAll()
+            commitHeldNotes()
         }
         let value = beat.clamped(0, max(0, song.beats - 0.0001))
         monitor.position = value
@@ -544,13 +396,14 @@ final class Studio {
         lastTap.append(now)
         if lastTap.count > 6 { lastTap.removeFirst() }
         guard lastTap.count >= 2, let first = lastTap.first else { return }
-        let bpm = (Double(lastTap.count - 1) * 60 / now.timeIntervalSince(first)).rounded().clamped(30, 260)
+        let bpm = (Double(lastTap.count - 1) * 60 / now.timeIntervalSince(first)).rounded()
+            .clamped(to: Session.tempoRange)
         edit("tap tempo", group: "bpm") { $0.bpm = bpm }
     }
     func audition(
         _ sound: Instrument, pitch: Int? = nil, velocity: Int = 90, duration: Double = 0.46, samples: Bool = true
     ) {
-        let p = pitch ?? (sound.isKit ? 36 : sound.typicalKey)
+        let p = pitch ?? (sound.isKit ? Catalog.kick : sound.typicalKey)
         let token = UUID()
         preview[p] = token
         device?.key(p, velocity: velocity, instrument: sound, samples: samples)
@@ -572,13 +425,14 @@ final class Studio {
             }
         }
         if song.index(id) != nil { select(id) }
-        panel = nil
+        layout.panel = nil
     }
     func duplicate(_ id: String) {
         guard let index = song.index(id) else { return }
         var copy = song.tracks[index]
         copy.id = song.nextID()
-        copy.name = String(copy.name.prefix(123)) + " copy"
+        let suffix = " copy"
+        copy.name = String(copy.name.prefix(Track.maxName - suffix.count)) + suffix
         copy.color = song.tracks.count
         copy.notes = copy.notes.map { $0.copied(at: $0.at) }
         edit("duplicate track") { $0.tracks.insert(copy, at: index + 1) }

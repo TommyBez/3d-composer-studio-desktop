@@ -2,7 +2,7 @@
 //! The hammer knock excites the same modes as the string bank. The eight
 //! paths give nearby notes a common body, including after key release.
 use crate::simd::F4;
-use crate::Sound;
+use crate::sound::Sound;
 
 // Shorter than every path, so a span never reads what it has just written.
 const SPAN: usize = 32;
@@ -42,7 +42,6 @@ impl Path {
 
 pub struct Board {
     paths: [Path; 8],
-    // One-pole losses of the reflections, four paths per register.
     low: [F4; 2],
     reflect: [F4; 2],
     damping: f32,
@@ -67,7 +66,6 @@ impl Board {
     }
 
     pub fn reset(&mut self) {
-        // A previous instrument may have left resonances in a dormant board.
         for path in &mut self.paths {
             path.cursor = 0;
             path.data.fill(0.);
@@ -82,12 +80,7 @@ impl Board {
         if self.grand {
             self.resonance.set_release(length);
         }
-        self.mix = match sound {
-            Sound::Grand => 0.39,
-            Sound::House => 0.16,
-            s if s.within(Sound::Nylon, Sound::Timpani) => crate::plucked::board(s),
-            _ => 0.,
-        };
+        self.mix = sound.traits().body;
     }
 
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {

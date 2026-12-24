@@ -2,13 +2,14 @@
 // original signal remains untouched in unvoiced regions, including consonants.
 // Algorithm references in docs/strumenti.md.
 #include "Studio.h"
+#include "Voice.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace {
 constexpr double pi = 3.14159265358979323846;
-constexpr int hop = 240; // one 5 ms frame at 48 kHz
+constexpr int hop = ORB_PITCH_HOP;
 
 struct Island {
     const float* input;
@@ -19,11 +20,9 @@ struct Island {
     double length(double x, const double* hz) const {
         const double t = std::clamp(x / hop, double(first), double(end - 1));
         const int a = int(t), b = std::min(a + 1, end - 1);
-        return 48000. / (hz[a] + (t - a) * (hz[b] - hz[a]));
+        return double(ORB_RATE) / (hz[a] + (t - a) * (hz[b] - hz[a]));
     }
 
-    // Follow the estimated fundamental, using waveform correlation to keep
-    // adjacent periods coherent when the singer scoops into a note.
     int next(int current, int direction) const {
         double period = length(current, f0);
         period = length(current + direction * period * 0.5, f0);
@@ -105,11 +104,12 @@ struct Island {
 
 bool orb_tune(const float* input, int count, const double* source, const double* target, int frames,
               float* out) {
-    if (!input || !out || !source || !target || count < 2048 || count > 48000 * 24 ||
+    if (!input || !out || !source || !target || count < ORB_ANALYSIS_MIN || count > ORB_RATE * 24 ||
         frames != count / hop + 1)
         return false;
     const auto voiced = [&](int i) {
-        return source[i] >= 55 && source[i] <= 1300 && target[i] >= 50 && target[i] <= 1500;
+        return source[i] >= ORB_VOICED_MIN && source[i] <= ORB_VOICED_MAX && target[i] >= 50 &&
+               target[i] <= 1500;
     };
     try {
         std::copy_n(input, count, out);

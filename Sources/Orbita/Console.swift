@@ -1,57 +1,96 @@
 import Music
 import SwiftUI
 
-struct MSButton: View {
-    let title: String
-    let active: Bool
-    let action: () -> Void
-    @State private var hovered = false
-    var mute: Bool { title == "M" }
-    var body: some View {
-        Button(action: action) {
-            Text(title).font(.ui(10.5, .bold)).frame(width: 21, height: 20)
-                .foregroundStyle(active ? Color.well : hovered ? Color.bright : Color.quiet)
-                .plate(
-                    active
-                        ? (mute ? Color.alert : Color(hex: 0xFFE07A)) : Color.white.opacity(hovered ? 0.13 : 0.035),
-                    radius: 5, outline: active ? .clear : Color.white.opacity(0.055))
-        }
-        .buttonStyle(.plain).onHover { hovered = $0 }
-        .help(mute ? (active ? "Unmute" : "Mute") : (active ? "Unsolo" : "Solo"))
-        .accessibilityLabel(mute ? "Mute" : "Solo").accessibilityValue(active ? "On" : "Off")
-    }
-}
 struct MuteSolo: View {
     let studio: Studio
     let track: Track
     var body: some View {
         HStack(spacing: 4) {
-            MSButton(title: "M", active: track.mute) {
-                studio.editTrack(track.id, "mute") { t in
-                    t.mute.toggle()
-                    if t.mute { t.solo = false }
-                }
+            Latch(kind: .mute, active: track.mute) { studio.toggleMute(track.id) }
+            Latch(kind: .solo, active: track.solo) {
+                studio.toggleSolo(track.id, alone: NSEvent.modifierFlags.contains(.option))
             }
-            MSButton(title: "S", active: track.solo) {
-                let alone = NSEvent.modifierFlags.contains(.option)
-                studio.edit("solo") { s in
-                    for i in s.tracks.indices {
-                        if s.tracks[i].id == track.id {
-                            s.tracks[i].solo.toggle()
-                            if s.tracks[i].solo { s.tracks[i].mute = false }
-                        } else if alone {
-                            s.tracks[i].solo = false
-                        }
-                    }
-                }
+        }
+    }
+    private enum Kind: String {
+        case mute = "Mute"
+        case solo = "Solo"
+        var letter: String { self == .mute ? "M" : "S" }
+        var tint: Color { self == .mute ? .alert : Color(hex: 0xFFE07A) }
+        var undoing: String { self == .mute ? "Unmute" : "Unsolo" }
+    }
+    private struct Latch: View {
+        let kind: Kind
+        let active: Bool
+        let action: () -> Void
+        @State private var hovered = false
+        var body: some View {
+            Button(action: action) {
+                Text(kind.letter).font(.ui(10.5, .bold)).frame(width: 21, height: 20)
+                    .foregroundStyle(active ? Color.well : hovered ? Color.bright : Color.quiet)
+                    .plate(
+                        active ? kind.tint : Color.white.opacity(hovered ? 0.13 : 0.035), radius: 5,
+                        outline: active ? .clear : Color.white.opacity(0.055))
             }
+            .buttonStyle(.plain).onHover { hovered = $0 }
+            .help(active ? kind.undoing : kind.rawValue)
+            .accessibilityLabel(kind.rawValue).accessibilityValue(active ? "On" : "Off")
         }
     }
 }
 
+/// How a mix control is shown. Its range and unit come from the `mix` tables.
+struct Control<Root> {
+    let parameter: Parameter<Root>
+    let title: String
+    let reset: Double
+    /// Drawn from the middle of its range.
+    let center: Bool
+    init(_ parameter: Parameter<Root>, _ title: String, reset: Double, center: Bool = false) {
+        self.parameter = parameter
+        self.title = title
+        self.reset = reset
+        self.center = center
+    }
+    func text(_ value: Double) -> String {
+        if parameter.unit == .decibels { return String(format: "%+.1f dB", value) }
+        if center {
+            let i = Int((value * 200 - 100).rounded())
+            return i == 0 ? "C" : "\(i<0 ? "L":"R") \(abs(i))"
+        }
+        return "\(Int((value*100).rounded()))%"
+    }
+}
+@MainActor
+extension Track {
+    static func control(_ path: KeyPath<Track, Double>) -> Control<Track> {
+        controls.first { $0.parameter.path == path }!
+    }
+    private static let controls = [
+        Control(mix[\.level], "Volume", reset: 0.7), Control(mix[\.pan], "Pan", reset: 0.5, center: true),
+        Control(mix[\.width], "Width", reset: 1), Control(mix[\.low], "Bass", reset: 0, center: true),
+        Control(mix[\.high], "Treble", reset: 0, center: true), Control(mix[\.attack], "Attack", reset: 0.5),
+        Control(mix[\.release], "Release", reset: 0.5), Control(mix[\.touch], "Touch", reset: 0.5),
+        Control(mix[\.motion], "Motion", reset: 0.5), Control(mix[\.tone], "Tone", reset: 0.5),
+        Control(mix[\.drive], "Drive", reset: 0), Control(mix[\.rotary], "Rotary", reset: 0),
+        Control(mix[\.phaser], "Phaser", reset: 0), Control(mix[\.delay], "Delay", reset: 0),
+        Control(mix[\.reverb], "Reverb", reset: 0.16),
+    ]
+}
+@MainActor
+extension Session {
+    static func control(_ path: KeyPath<Session, Double>) -> Control<Session> {
+        controls.first { $0.parameter.path == path }!
+    }
+    private static let controls = [
+        Control(mix[\.master], "Volume", reset: 0.9), Control(mix[\.swing], "Swing", reset: 0),
+        Control(mix[\.humanize], "Humanize", reset: 0.14), Control(mix[\.duck], "Kick ducking", reset: 0.16),
+    ]
+}
+
 struct Levels: View {
     let studio: Studio
-    var index: Int = 64
+    var index: Int = AudioDevice.masterMeter
     var stereo = true
     var vertical = false
     var color: Color = .lime
@@ -102,6 +141,7 @@ struct Levels: View {
 struct MasterStrip: View {
     let studio: Studio
     var body: some View {
+        let master = Session.control(\.master)
         VStack(spacing: 9) {
             HStack(spacing: 9) {
                 Image(systemName: "speaker.wave.2").font(.ui(13, .medium)).foregroundStyle(Color.quiet)
@@ -113,7 +153,7 @@ struct MasterStrip: View {
                 .font(.digits(10.5)).foregroundStyle(Color.quiet)
                 Glyph(
                     "slider.horizontal.3", "Master effects", size: 14, box: 22,
-                    active: studio.masterInspector && studio.inspector
+                    active: studio.layout.inspection == .master
                 ) { studio.inspect(nil) }
             }
             Levels(studio: studio).frame(height: 10)
@@ -121,7 +161,7 @@ struct MasterStrip: View {
                 value: Binding(
                     get: { studio.song.master },
                     set: { v in studio.edit("master volume", group: "master") { $0.master = v } }), tint: .bright,
-                reset: 0.9, thumb: 9
+                range: master.parameter.range, reset: master.reset, thumb: 9
             )
             .accessibilityLabel("Master volume")
         }
@@ -140,20 +180,12 @@ struct ChannelList: View {
                     .plate(Color.white.opacity(0.055), radius: 5, outline: .clear)
                 Spacer()
                 Glyph(
-                    "slider.horizontal.3", "Track controls (I)", size: 14, box: 26,
-                    active: studio.inspector && !studio.masterInspector
-                ) {
-                    if studio.inspector && !studio.masterInspector {
-                        studio.inspector = false
-                    } else {
-                        studio.inspect(studio.selected)
-                    }
-                }
+                    "slider.horizontal.3", .trackControls, studio, size: 14, box: 26,
+                    active: studio.layout.inspection == .track
+                )
                 .disabled(studio.selected == nil)
-                Glyph("plus", "Add track (⌘T)", size: 16, box: 26, base: .bright) {
-                    studio.panel = .instruments(nil)
-                }
-                .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
+                Glyph("plus", .addTrack, studio, size: 16, box: 26, base: .bright)
+                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 7))
             }
             .padding(.leading, 18).padding(.trailing, 14).frame(height: 53)
             GeometryReader { geo in
@@ -166,7 +198,7 @@ struct ChannelList: View {
                             }
                             if studio.song.tracks.isEmpty {
                                 Button {
-                                    studio.panel = .instruments(nil)
+                                    studio.layout.panel = .instruments(nil)
                                 } label: {
                                     Label("Add instrument", systemImage: "plus").frame(maxWidth: .infinity)
                                         .frame(height: 42)
@@ -198,10 +230,11 @@ struct Channel: View {
     @State private var over = false
     var selected: Bool { t.id == studio.selected }
     var body: some View {
+        let level = Track.control(\.level)
         HStack(spacing: 11) {
             Button {
                 studio.select(t.id)
-                if t.isAudio { studio.inspect(t.id) } else { studio.panel = .instruments(t.id) }
+                if t.isAudio { studio.inspect(t.id) } else { studio.layout.panel = .instruments(t.id) }
             } label: {
                 PartIcon(patch: t.instrument, voice: t.isAudio, size: 20).foregroundStyle(t.tint)
                     .frame(width: 35, height: 35)
@@ -224,8 +257,11 @@ struct Channel: View {
                     MuteSolo(studio: studio, track: t)
                 }
                 HStack(spacing: 9) {
-                    Fader(value: studio.parameter(t, \.level, "volume"), tint: t.tint, reset: 0.7, thumb: 7)
-                        .accessibilityLabel("\(t.name) volume")
+                    Fader(
+                        value: studio.parameter(t, \.level, "volume"), tint: t.tint,
+                        range: level.parameter.range, reset: level.reset, thumb: 7
+                    )
+                    .accessibilityLabel("\(t.name) volume")
                     Text(t.decibels).font(.digits(10)).foregroundStyle(Color.quiet)
                         .frame(width: 34, alignment: .trailing)
                 }
@@ -254,9 +290,9 @@ struct ExtractNotes: View {
     let track: Track
     var body: some View {
         Menu("Extract MIDI") {
-            Button("Melody") { studio.extract(track, as: .melody) }
-            Button("Bass line") { studio.extract(track, as: .bass) }
-            Button("Chord rhythm") { studio.extract(track, as: .rhythm) }
+            ForEach(CaptureMode.extractions, id: \.mode) { mode, part in
+                Button(part.prefix(1).uppercased() + part.dropFirst()) { studio.extract(track, as: mode) }
+            }
         }
         .help("Create a new track from the original monophonic performance")
     }
@@ -268,7 +304,7 @@ struct TrackActions: View {
     var body: some View {
         Button("Track Controls") { studio.inspect(t.id) }
         if !t.isAudio {
-            Button("Change Instrument…") { studio.panel = .instruments(t.id) }
+            Button("Change Instrument…") { studio.layout.panel = .instruments(t.id) }
             Button("Edit Notes") { studio.openEditor(t.id) }
         } else {
             ExtractNotes(studio: studio, track: t)
@@ -300,22 +336,22 @@ struct Inspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(studio.masterInspector ? "Master" : "Track controls").font(.ui(15, .semibold))
+                Text(studio.layout.inspection == .master ? "Master" : "Track controls").font(.ui(15, .semibold))
                 Spacer()
-                Glyph("xmark", "Close inspector", size: 12, box: 22) { studio.inspector = false }
+                Glyph("xmark", "Close inspector", size: 12, box: 22) { studio.layout.inspection = nil }
             }
             .padding(.horizontal, 16).frame(height: 52)
             Line()
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    if let t = studio.track, !studio.masterInspector {
+                    if let t = studio.track, studio.layout.inspection != .master {
                         HStack(spacing: 10) {
                             PartIcon(patch: t.instrument, voice: t.isAudio).foregroundStyle(t.tint)
                             TextField("Track name", text: $title).textFieldStyle(.plain).font(.ui(14, .medium))
                                 .onSubmit {
                                     if !title.isEmpty {
                                         studio.editTrack(t.id, "rename track") {
-                                            $0.name = String(title.prefix(128))
+                                            $0.name = String(title.prefix(Track.maxName))
                                         }
                                     }
                                 }
@@ -371,7 +407,7 @@ struct Inspector: View {
                                             studio.editTrack(t.id, "clip gain", group: "trim-\(t.id)") {
                                                 $0.take?.trimDB = v
                                             }
-                                        }), in: -36...24, step: 1
+                                        }), in: Recording.trimRange, step: 1
                                 )
                                 .labelsHidden()
                             }
@@ -380,7 +416,7 @@ struct Inspector: View {
                                 .foregroundStyle(t.tint)
                         } else {
                             Button {
-                                studio.panel = .instruments(t.id)
+                                studio.layout.panel = .instruments(t.id)
                             } label: {
                                 HStack {
                                     Text(t.instrument.name)
@@ -392,31 +428,19 @@ struct Inspector: View {
                             .buttonStyle(.plain)
                         }
                         Text("MIX").subhead()
-                        range(t, "Volume", \.level, 0.7)
-                        range(t, "Pan", \.pan, 0.5, center: true)
-                        range(t, "Width", \.width, 1, 0...2)
-                        range(t, "Bass", \.low, 0, -12...12, center: true)
-                        range(t, "Treble", \.high, 0, -12...12, center: true)
+                        knobs(t, [\.level, \.pan, \.width, \.low, \.high])
                         if !t.isAudio {
                             Line()
                             Text("EXPRESSION").subhead()
-                            range(t, "Attack", \.attack, 0.5)
-                            range(t, "Release", \.release, 0.5)
-                            range(t, "Touch", \.touch, 0.5)
-                            range(t, "Motion", \.motion, 0.5)
+                            knobs(t, [\.attack, \.release, \.touch, \.motion])
                         }
                         Line()
                         Text("EFFECTS").subhead()
-                        range(t, "Tone", \.tone, 0.5)
-                        range(t, "Drive", \.drive, 0)
-                        range(t, "Rotary", \.rotary, 0)
-                        range(t, "Phaser", \.phaser, 0)
-                        range(t, "Delay", \.delay, 0)
-                        range(t, "Reverb", \.reverb, 0.16)
+                        knobs(t, [\.tone, \.drive, \.rotary, \.phaser, \.delay, \.reverb])
                     } else {
                         Levels(studio: studio).frame(height: 16)
-                        master("Volume", \.master, 0.9)
-                        master("Swing", \.swing, 0)
+                        knob(\.master)
+                        knob(\.swing)
                         Picker(
                             "Swing grid",
                             selection: Binding(
@@ -427,8 +451,8 @@ struct Inspector: View {
                             Text("1/16").tag(16)
                         }
                         .pickerStyle(.segmented)
-                        master("Humanize", \.humanize, 0.14)
-                        master("Kick ducking", \.duck, 0.16)
+                        knob(\.humanize)
+                        knob(\.duck)
                     }
                 }
                 .font(.ui(12)).padding(16)
@@ -436,51 +460,47 @@ struct Inspector: View {
         }
         .frame(width: 250).background(Color.desk)
     }
-    func master(_ title: String, _ path: WritableKeyPath<Session, Double>, _ reset: Double) -> some View {
-        Knob(
-            title: title,
+    private func knob(_ path: WritableKeyPath<Session, Double>) -> some View {
+        let control = Session.control(path)
+        return Knob(
+            control: control,
             v: Binding(
                 get: { studio.song[keyPath: path] },
-                set: { v in studio.edit(title, group: "master" + title) { $0[keyPath: path] = v } }), reset: reset)
+                set: { v in
+                    studio.edit(control.title, group: "master" + control.title) { $0[keyPath: path] = v }
+                }))
     }
-    func range(
-        _ t: Track, _ title: String, _ path: WritableKeyPath<Track, Double>, _ reset: Double,
-        _ limits: ClosedRange<Double> = 0...1, center: Bool = false
-    ) -> some View {
-        Knob(
-            title: title, v: studio.parameter(t, path, title), reset: reset, limits: limits, center: center,
-            tint: t.tint)
+    private func knobs(_ t: Track, _ paths: [WritableKeyPath<Track, Double>]) -> some View {
+        ForEach(paths, id: \.self) { path in
+            let control = Track.control(path)
+            Knob(control: control, v: studio.parameter(t, path, control.title), tint: t.tint)
+        }
     }
 }
 
-struct Knob: View {
-    let title: String
+struct Knob<Root>: View {
+    let control: Control<Root>
+    var title: String?
     @Binding var v: Double
-    var reset: Double = 0.5
-    var limits: ClosedRange<Double> = 0...1
-    var center = false
     var tint: Color = .lime
-    var value: String {
-        if limits.lowerBound < 0 { return String(format: "%+.1f dB", v) }
-        if center {
-            let i = Int((v * 200 - 100).rounded())
-            return i == 0 ? "C" : "\(i<0 ? "L":"R") \(abs(i))"
-        }
-        return "\(Int((v*100).rounded()))%"
-    }
     var body: some View {
+        let title = self.title ?? control.title
         VStack(spacing: 2) {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value).font(.digits(11)).foregroundStyle(Color.quiet)
+                Text(control.text(v)).font(.digits(11)).foregroundStyle(Color.quiet)
             }
-            Fader(value: $v, tint: tint, range: limits, reset: reset, center: center).accessibilityLabel(title)
+            Fader(
+                value: $v, tint: tint, range: control.parameter.range, reset: control.reset, center: control.center
+            )
+            .accessibilityLabel(title)
         }
     }
 }
 struct Mixer: View {
     let studio: Studio
+    let effects: Int
     var body: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -502,20 +522,15 @@ struct Mixer: View {
                                 .frame(width: 8)
                                 VStack(spacing: 7) {
                                     Knob(
-                                        title: "Level", v: studio.parameter(t, \.level, "volume"), reset: 0.7,
-                                        tint: t.tint)
+                                        control: Track.control(\.level), title: "Level",
+                                        v: studio.parameter(t, \.level, "volume"), tint: t.tint)
                                     Knob(
-                                        title: "Pan", v: studio.parameter(t, \.pan, "pan"), center: true,
+                                        control: Track.control(\.pan), v: studio.parameter(t, \.pan, "pan"),
                                         tint: t.tint)
-                                    if studio.editorHeight > 280 || studio.stageHidden {
+                                    ForEach([\Track.reverb, \.delay].prefix(effects), id: \.self) { path in
+                                        let control = Track.control(path)
                                         Knob(
-                                            title: "Reverb", v: studio.parameter(t, \.reverb, "Reverb"),
-                                            reset: 0.16,
-                                            tint: t.tint)
-                                    }
-                                    if studio.editorHeight > 334 || studio.stageHidden {
-                                        Knob(
-                                            title: "Delay", v: studio.parameter(t, \.delay, "Delay"), reset: 0,
+                                            control: control, v: studio.parameter(t, path, control.title),
                                             tint: t.tint)
                                     }
                                 }
@@ -543,21 +558,5 @@ struct Mixer: View {
                 if let selected { reader.scrollTo(selected) }
             }
         }
-    }
-}
-extension Studio {
-    func saveSource(_ t: Track) {
-        guard let source = t.take else { return }
-        let dialog = NSSavePanel()
-        dialog.nameFieldStringValue = OutputFile.title(t.name) + " Original.wav"
-        dialog.allowedContentTypes = [.wav]
-        guard dialog.runModal() == .OK, let url = dialog.url else { return }
-        do {
-            let tmp = OutputFile.staging(url)
-            defer { try? FileManager.default.removeItem(at: tmp) }
-            try RenderedAudio(left: source.samples, right: source.samples).write(to: tmp)
-            try OutputFile.install(tmp, to: url)
-            show("Original exported")
-        } catch { fail(error) }
     }
 }

@@ -1,8 +1,6 @@
 import Accelerate
 import Foundation
 
-/// A sung performance is interpreted locally. It never needs a cloud score
-/// round trip. A filled part is preserved when a musician adds a new take.
 package struct Performance: Sendable {
     package let song: Session
     package let selected: String
@@ -12,27 +10,28 @@ package struct Performance: Sendable {
         offset: Double = 0, name: String? = nil, expand: Bool = false, quantize: Double = 0.25,
         follow: Bool = false, sourceTempo: Double? = nil
     ) throws {
-        guard mode != .command, !pcm.isEmpty, pcm.count <= 28_800_000,
-            (30...260).contains(sourceTempo ?? score.bpm),
-            pcm.allSatisfy({ $0.isFinite && abs($0) <= 8 })
+        let tempo = sourceTempo ?? score.bpm
+        guard mode != .command, !pcm.isEmpty, pcm.count <= Recording.maxFrames, Session.tempoRange.contains(tempo),
+            pcm.allSatisfy({ Recording.peakRange.contains(abs($0)) })
         else {
             throw StudioError.message("Choose a recording up to ten minutes long.")
         }
         var next = score
-        let length = Double(pcm.count) * (sourceTempo ?? score.bpm) / (60 * 48000) + max(0, offset)
+        let length = Session.beats(frames: pcm.count, bpm: tempo) + max(0, offset)
         if expand && length > next.beats + 0.001 {
             let count = Int(ceil(length / next.meter.bar))
             guard count <= Session.maxBars else {
                 throw StudioError.message(
-                    "This file exceeds 128 bars at the current tempo. Choose a shorter section.")
+                    "This file exceeds \(Session.maxBars) bars at the current tempo. Choose a shorter section.")
             }
-            next.resize(count, repeatMusic: false)
+            next.resize(count)
         }
-        let id = score.nextID(prefix: mode == .vocal ? "vox" : "take")
+        let id = score.takeID(audio: mode == .vocal)
         var focus = id
+        let part = mode.part
         if mode == .vocal {
-            var t = Track(id: id, sound: "piano", color: 7, name: name ?? "Vocal")
-            var recording = Recording(pcm, bpm: sourceTempo ?? next.bpm, start: max(0, offset))
+            var t = Track(id: id, sound: part.sound, color: 7, name: name ?? part.name)
+            var recording = Recording(pcm, bpm: tempo, start: max(0, offset))
             recording.trimDB = Self.initialTrim(pcm)
             t.take = recording
             t.reverb = 0.16
@@ -41,30 +40,24 @@ package struct Performance: Sendable {
         } else {
             let tones = try Singing.analyze(pcm, rhythm: mode == .rhythm)
             try Task.checkCancellation()
-            // Timing of a previously recorded take belongs to its source tempo.
-            // Analyze the dry samples, even if the current playback is time-stretched.
             var timebase = next
-            timebase.bpm = sourceTempo ?? next.bpm
+            timebase.bpm = tempo
             let events = try Singing.notes(
                 tones, in: timebase, mode: mode, offset: offset, quantize: quantize, follow: follow)
-            if let i = next.index(target), !next.tracks[i].isAudio,
-                next.tracks[i].instrument.pitched, next.tracks[i].notes.isEmpty
-            {
+            if let i = next.emptyPart(target) {
                 next.tracks[i].notes = events
                 focus = next.tracks[i].id
             } else {
-                let patch = mode == .rhythm ? "house" : mode == .bass ? "electric" : "saw"
-                let label = mode == .bass ? "Sung bass" : mode == .melody ? "Sung lead" : "Sung rhythm"
-                let t = Track(id: id, sound: patch, color: score.tracks.count, name: name ?? label, notes: events)
-                next.tracks.append(t)
+                next.tracks.append(
+                    Track(
+                        id: id, sound: part.sound, color: score.tracks.count, name: name ?? part.name, notes: events
+                    ))
             }
         }
         song = try next.validated()
         selected = focus
     }
 
-    /// Commit only the new recording or its notes. The musician may have
-    /// changed the mix or kept playing MIDI while analysis ran off-thread.
     package func merged(from original: Session, into current: Session) throws -> (song: Session, selected: String) {
         if current == original { return (song, selected) }
         guard current.meter == original.meter, current.chords == original.chords,
@@ -75,20 +68,15 @@ package struct Performance: Sendable {
         var result = current
         if song.bars > original.bars { result.resize(song.bars) }
         var part = song.tracks[source]
-        if original.index(selected) != nil,
-            let target = result.index(selected), result.tracks[target].notes.isEmpty,
-            !result.tracks[target].isAudio, result.tracks[target].instrument.pitched
-        {
+        if original.index(selected) != nil, let target = result.emptyPart(selected) {
             result.tracks[target].notes = part.notes
         } else {
-            if result.index(part.id) != nil { part.id = result.nextID(prefix: part.isAudio ? "vox" : "take") }
+            if result.index(part.id) != nil { part.id = result.takeID(audio: part.isAudio) }
             result.tracks.append(part)
         }
         return (try result.validated(), part.id)
     }
 
-    /// Use the loudest active windows to place a new take near the other
-    /// instruments. No gain is baked into the original or its pitch analysis.
     static func initialTrim(_ pcm: [Float]) -> Double {
         var levels = [Float]()
         let peak = Double(vDSP.maximumMagnitude(pcm))
@@ -101,5 +89,23 @@ package struct Performance: Sendable {
         let reference = Double(levels[Int(Double(levels.count - 1) * 0.90)])
         let gain = min(0.65 / peak, 0.084 / reference)
         return (20 * log10(gain)).clamped(-30, 18).rounded()
+    }
+}
+
+extension Session {
+    fileprivate func emptyPart(_ id: String?) -> Int? {
+        index(id).flatMap { tracks[$0].isPitched && tracks[$0].notes.isEmpty ? $0 : nil }
+    }
+    fileprivate func takeID(audio: Bool) -> String { nextID(prefix: audio ? "vox" : "take") }
+}
+
+extension CaptureMode {
+    fileprivate var part: (sound: String, name: String) {
+        switch self {
+        case .vocal: ("piano", "Vocal")
+        case .rhythm: ("house", "Sung rhythm")
+        case .bass: ("electric", "Sung bass")
+        case .melody, .command: ("saw", "Sung lead")
+        }
     }
 }

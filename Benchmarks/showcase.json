@@ -1,0 +1,8 @@
+[
+  { "title": "Night Drive", "takes": 0, "feature": { "stems": 9, "light": "Nebula" } },
+  { "title": "After Hours", "takes": 1, "feature": { "stems": 9, "light": "Halo" } },
+  { "title": "Backlit", "takes": 2, "feature": { "stems": 10, "light": "Polar night" } },
+  { "title": "Seven Small Steps", "takes": 0, "loudness": -16 },
+  { "title": "Soglia sospesa", "takes": 0, "loudness": -16 },
+  { "title": "Sunday Letters", "takes": 0, "loudness": -16 }
+]

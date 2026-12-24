@@ -2,12 +2,12 @@
 using namespace metal;
 
 struct Camera {
-    float4 canvas;     // pixels, perspective, perspective
-    float4 timing;     // time, score position, attack, drift
+    float4 canvas;     // pixels, perspective
+    float4 timing;     // score position, attack, drift, roll
     float4 center;     // pan, bloom, colourway
-    float4 look;       // rings, roll, motion, spare
+    float rings;
 };
-struct Particle {
+struct Instance {
     float4 position;
     float4 radius;
     float4 color;
@@ -17,12 +17,13 @@ struct Vertex {
     float4 dir;
     float4 side;
 };
+static_assert(sizeof(Camera)==CAMERA_SIZE && sizeof(Instance)==INSTANCE_SIZE && sizeof(Vertex)==VERTEX_SIZE,
+              "Shader.swift declares other layouts");
 struct Plane {
     float4 position [[position]];
     float2 uv;
 };
 
-constant float PI = 3.14159265;
 constant float TAU = 6.2831853;
 constexpr sampler linearSample(coord::normalized, address::clamp_to_edge, filter::linear);
 inline float2 rotate(float2 p, float a) {
@@ -49,8 +50,6 @@ inline float fbm(float2 p, int octaves) {
     return result;
 }
 
-// High frequency dust and extinction are evaluated once, off the frame path.
-// The runtime shader samples this field with two very slow, independent drifts.
 kernel void paintSky(texture2d<half,access::write> sky [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
     uint2 size(sky.get_width(),sky.get_height());
     if(any(gid>=size)) return;
@@ -107,15 +106,15 @@ inline float stars(float2 uv, float scale, float size, float threshold, float t)
     return power*sparkle*(exp(-l*1.9)+.038*exp(-l*.066)+.57*glint*power);
 }
 inline float3 palette(float3 color,float mode) {
-    if(mode<.5) return color;
-    if(mode<1.5) return color.brg*float3(.14,.81,.97)+float3(0.,.05,1.)*color.b*.92;
+    if(mode==LIGHT_NEBULA) return color;
+    if(mode==LIGHT_POLAR) return color.brg*float3(.14,.81,.97)+float3(0.,.05,1.)*color.b*.92;
     return color.brg*float3(1.2,.26,.41)+float3(1.,.36,.1)*color.r*.85;
 }
-fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(0)]],texture2d<half> sky [[texture(0)]]) {
+fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(BUFFER_CAMERA)]],texture2d<half> sky [[texture(0)]]) {
     float2 p = (in.uv-.5)*float2(2.,-2.) - u.center.xy;
-    float aspect = u.canvas.x/u.canvas.y, motion=u.timing.w;
+    float aspect = u.canvas.x/u.canvas.y, motion=u.timing.z;
     float2 plane=float2(p.x*aspect,p.y);
-    bool haloMode = u.center.w>2.5;
+    bool haloMode = u.center.w==LIGHT_HALO;
     float2 coord=plane*float2(min(.226,.48/aspect),-.393)+.5;
     float2 drift=.007*float2(sin(motion*.042),cos(motion*.069));
     float4 fog=float4(sky.sample(linearSample,coord+drift));
@@ -144,17 +143,16 @@ fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(0)]]
     float3 blue=float3(.28,.65,1.55),pink=float3(1.35,.245,.44);
     float3 rim=palette(mix(blue,pink,.5+.48*cos(a-.41)),u.center.w);
     if(haloMode) rim=mix(float3(.025,.68,1.99),float3(.24,1.07,1.81),.5+.5*sin(a*2.-.42*motion));
-    float attack=u.timing.z;
-    // Perspective markers. The beat counter drives the travelling pulse in each circle.
-    if(u.look.x>.5) {
+    float attack=u.timing.y;
+    if(u.rings>.5) {
         float train = 0.;
         float glows = 0.;
         for(int i=0;i<13;i++){
-            float z = 1.24+.59*(float(i)-fract(u.timing.y));
+            float z = STRIKE_DEPTH+DEPTH_PER_BEAT*(float(i)-fract(u.timing.x));
             float ring = 1./z;
             float angle = a + .29*motion + 1.17*log(z);
             float spec = pow(max(.0,cos(3.*angle+.71*z)),46.);
-            float fade = smoothstep(.65,1.24,z)*(1.-smoothstep(3.8,8.65,z));
+            float fade = smoothstep(.65,STRIKE_DEPTH,z)*(1.-smoothstep(3.8,8.65,z));
             float dist=abs(r-ring);
             float opacity = .22+.24*cos(angle*3.)*cos(angle*3.)+1.4*spec;
             if (haloMode) opacity*=.96+.38*sin(4.*angle-z);
@@ -162,8 +160,8 @@ fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(0)]]
             train+=stroke*fade*opacity*(.56+.42*ring);
             glows+=fade*opacity*exp(-dist*105.)*.17;
         }
-        float scan = a - .16*motion + u.look.y;
-        float hit = abs(r-1./1.24);
+        float scan = a - .16*motion + u.timing.w;
+        float hit = abs(r-1./STRIKE_DEPTH);
         float tick = fract(scan*128./TAU+.5);
         float dashes = smoothstep(.445,.49,abs(tick-.5));
         float pulses = pow(.5+.5*cos(scan*4.),25.);
@@ -181,7 +179,6 @@ fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(0)]]
         }
         color += rim*(train+glows+halo*.26*exp(-hit*50.));
     }
-    // A distant glowing resonator, a point light and a restrained anamorphic streak.
     float2 c=q*float2(1.24,1.);
     float d=length(c);
     float flare=exp(-abs(c.y)*270.-abs(c.x)*3.9);
@@ -194,6 +191,9 @@ fragment half4 background(Plane in [[stage_in]],constant Camera& u [[buffer(0)]]
     return half4(half3(color),1.);
 }
 
+// Constellation.hit follows the same curve.
+inline float spiral(Instance note, float z) { return note.position.w*log(max(.1,z)); }
+
 struct Solid {
     float4 clip [[position]];
     float3 local;
@@ -204,12 +204,12 @@ struct Solid {
 };
 
 vertex Solid solidVertex(uint index [[vertex_id]],uint instanceID [[instance_id]],
-                          constant Camera& u [[buffer(0)]], device Vertex* grid [[buffer(1)]],device Particle* notes [[buffer(2)]]) {
-    Particle note=notes[instanceID];
+                          constant Camera& u [[buffer(BUFFER_CAMERA)]], device Vertex* grid [[buffer(BUFFER_VERTICES)]],device Instance* notes [[buffer(BUFFER_INSTANCES)]]) {
+    Instance note=notes[instanceID];
     Vertex v=grid[index];
     float3 d=normalize(v.dir.xyz);
     float3 p=v.side.xyz*(note.radius.xyz-note.radius.w)+note.radius.w*d;
-    float z=note.position.z+p.z, angle=note.position.w*log(max(.1,z));
+    float z=note.position.z+p.z, angle=spiral(note,z);
     float2 radial=normalize(note.position.xy);
     float2 l=rotate(float2(p.y,p.x),note.detail.z);
     float2 n=rotate(float2(d.y,d.x),note.detail.z);
@@ -218,7 +218,7 @@ vertex Solid solidVertex(uint index [[vertex_id]],uint instanceID [[instance_id]
     float2 lens=float2(u.canvas.z*u.canvas.x/(u.canvas.w*u.canvas.y),1.);
     float2 shape=rotate(pos,angle);
     float2 opticalAxis=rotate(radial,angle);
-    if(note.detail.x == 1.) {
+    if(note.detail.x == SURFACE_ORB) {
         float2 delta = opticalAxis*lens*p.z*(.44/note.position.z);
         shape += delta;
     }
@@ -236,7 +236,7 @@ vertex Solid solidVertex(uint index [[vertex_id]],uint instanceID [[instance_id]
     return out;
 }
 
-fragment half4 solidFragment(Solid in [[stage_in]],constant Camera &u [[buffer(0)]]) {
+fragment half4 solidFragment(Solid in [[stage_in]],constant Camera &u [[buffer(BUFFER_CAMERA)]]) {
     float3 n=normalize(in.normal), v=normalize(-in.eye);
     float3 r=reflect(-v,n);
     float facing=saturate(dot(n,v)),fresnel=pow(1.-facing,3.);
@@ -257,7 +257,7 @@ fragment half4 solidFragment(Solid in [[stage_in]],constant Camera &u [[buffer(0
     float front=1.-smoothstep(-.97,-.66,in.local.z);
     float light=.022+.91*lightA+.018*lightB+.11*sub;
     float3 col=deep+base*light*float3(.97,.94,1.);
-    float glass = step(1.5,in.material.x);
+    float glass = step(SURFACE_GLASS-.5,in.material.x);
     float edge = max(abs(in.local.x),abs(in.local.y));
     col += (.037+.12*glass)*soft*smoothstep(.81,1.,edge);
     col += soft*front*(.25+.075*sub);
@@ -277,8 +277,6 @@ fragment half4 solidFragment(Solid in [[stage_in]],constant Camera &u [[buffer(0
     return half4(half3(col),1.);
 }
 
-// Analytic light at the front of a note as it crosses the beat circle.
-// Quads whose strike is over collapse before rasterization.
 struct Hit {
     float4 position [[position]];
     float2 uv;
@@ -286,27 +284,27 @@ struct Hit {
     float age;
 };
 vertex Hit hitVertex(uint index [[vertex_id]], uint instanceID [[instance_id]],
-                     constant Camera& u [[buffer(0)]],device Particle* notes [[buffer(2)]]) {
-    Particle note=notes[instanceID];
+                     constant Camera& u [[buffer(BUFFER_CAMERA)]],device Instance* notes [[buffer(BUFFER_INSTANCES)]]) {
+    Instance note=notes[instanceID];
     float weight=note.detail.y*u.center.z;
     if (weight<.025) return {float4(0.,0.,0.,1.),float2(0.),half4(0.h),0.};
     float2 uv=float2(index&1,(index>>1)&1)*2.-1.;
     float z=note.position.z-note.radius.z;
-    float angle=note.position.w*log(max(.1,z));
+    float angle=spiral(note,z);
     float2 center=rotate(note.position.xy,angle)*u.canvas.zw/z+u.center.xy;
-    float age=saturate((1.24-z)*4.3);
+    float age=saturate((STRIKE_DEPTH-z)*4.3);
     float radius=(.135+note.radius.x*.54)*(1.+age*.44)*u.canvas.w;
     float2 size=radius*float2(u.canvas.y/u.canvas.x,1.);
     float3 hue=pow(note.color.rgb,float3(2.2));
     return {float4(center+size*uv,0.,1.),uv,half4(half3(hue),half(weight*note.color.w)),age};
 }
-fragment half4 hitFragment(Hit in [[stage_in]],constant Camera &u [[buffer(0)]]) {
+fragment half4 hitFragment(Hit in [[stage_in]],constant Camera &u [[buffer(BUFFER_CAMERA)]]) {
     float2 f=in.uv;
     float d=length(f);
     float beam=exp(-6.*abs(f.x)-74.*abs(f.y));
     float spark=exp(-13.*abs(f.x)-34.*abs(f.y))+.23*exp(-53.*abs(f.x)-9.*abs(f.y));
     float ring=exp(-82.*abs(d-.31-.46*in.age))*(1.-in.age);
-    float3 hue=mix(float3(in.pigment.rgb),float3(.027,.565,1.5),u.center.w>2.5 ? .80:.0);
+    float3 hue=mix(float3(in.pigment.rgb),float3(.027,.565,1.5),u.center.w==LIGHT_HALO ? .80:.0);
     float3 col=hue*(.46*exp(-5.*d)+.33*exp(-34.*d*d)+.18*ring);
     col+=mix(hue,float3(1.),.61)*(.93*beam+1.6*spark);
     return half4(half3(col)*in.pigment.w,0.h);
@@ -316,15 +314,14 @@ fragment half4 extractBloom(Plane in [[stage_in]], texture2d<half> source [[text
     half3 sum=0;
     for(int i=0;i<4;i++){
         float2 offset=float2((i&1)*2-1,(i>>1)*2-1);
-        // Limit the radiance passed into the wide kernel. An isolated
-        // subpixel specular highlight must not wash out the whole chord.
+        // An isolated subpixel highlight must not wash out the whole chord.
         half3 c=clamp(source.sample(linearSample,in.uv+offset*px).rgb,0.h,3.8h);
         half peak=max(c.x,max(c.y,c.z));
         sum += c*smoothstep(.29h,1.19h,peak);
     }
     return half4(.25h*sum,1.h);
 }
-fragment half4 resolveScene(Plane in [[stage_in]],constant Camera& u [[buffer(0)]],texture2d<half> scene [[texture(0)]],texture2d<half> bloom [[texture(1)]]) {
+fragment half4 resolveScene(Plane in [[stage_in]],constant Camera& u [[buffer(BUFFER_CAMERA)]],texture2d<half> scene [[texture(0)]],texture2d<half> bloom [[texture(1)]]) {
     float2 uv=in.uv;
     float3 c=float3(scene.sample(linearSample,uv).rgb);
     c+=float3(bloom.sample(linearSample,uv).rgb)*u.center.z*.49;

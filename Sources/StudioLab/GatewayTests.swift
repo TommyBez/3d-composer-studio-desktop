@@ -1,62 +1,53 @@
 import Foundation
+import LabSupport
 import Music
 
-private let comparison = [
-    ComposerModel.production,
-    ComposerModel("google/gemini-helium", name: "Gemini Helium", effort: "minimal"),
-]
+private let comparison = [ComposerModel.production, .helium]
 
 extension Lab {
-    static func network(_ textOnly: Bool) async throws {
-        if textOnly {
-            for model in comparison {
-                var score = Sessions.opening
-                let prompts = [
-                    "Porta il tempo a 122 e abbassa di dieci punti il livello del basso.",
-                    "Mute just the flute. Keep the notes.",
-                    "Sostituisci il pianoforte elettrico con un organo e aggiungi un Leslie.",
-                ]
-                for (i, p) in prompts.enumerated() {
-                    let result = try await benchmarkCompose(p, score: score, selected: "keys", model: model)
-                    let next = result.edit.session
-                    let success: Bool
-                    switch i {
-                    case 0: success = next.bpm == 122 && abs(next.tracks[1].level - 0.6) < 0.0001
-                    case 1: success = next.tracks[6].mute && next.tracks.filter(\.mute).count == 1
-                    default: success = next.tracks[0].sound == "organ" && next.tracks[0].rotary > 0
-                    }
-                    guard success, score.tracks.map(\.notes) == next.tracks.map(\.notes) else {
-                        throw StudioError.message("The edit changed the wrong feature.")
-                    }
-                    score = next
-                    print(
-                        model.rawValue, i, result.seconds, result.cost ?? -1, result.promptTokens,
-                        result.cachedTokens, result.writtenTokens, result.edit.changes)
+    static func cloud() async throws {
+        for model in comparison {
+            var score = Sessions.opening
+            let prompts = [
+                "Porta il tempo a 122 e abbassa di dieci punti il livello del basso.",
+                "Mute just the flute. Keep the notes.",
+                "Sostituisci il pianoforte elettrico con un organo e aggiungi un Leslie.",
+            ]
+            for (i, p) in prompts.enumerated() {
+                let result = try await benchmarkCompose(p, score: score, selected: "keys", model: model)
+                let next = result.edit.session
+                let success: Bool
+                switch i {
+                case 0: success = next.bpm == 122 && abs(next.tracks[1].level - 0.6) < 0.0001
+                case 1: success = next.tracks[6].mute && next.tracks.filter(\.mute).count == 1
+                default: success = next.tracks[0].sound == "organ" && next.tracks[0].rotary > 0
                 }
+                guard success, score.tracks.map(\.notes) == next.tracks.map(\.notes) else {
+                    throw StudioError.message("The edit changed the wrong feature.")
+                }
+                score = next
+                print(
+                    model.id, i, result.usage.seconds, result.usage.cost ?? -1, result.usage.input,
+                    result.usage.cached, result.usage.output, result.edit.changes)
             }
-        } else {
-            for i in [3, 12, 16] {
-                let (stream, continuation) = AsyncStream<Data>.makeStream()
-                let samples = try Data(contentsOf: URL(fileURLWithPath: ".build/speech/\(i).16000"))
-                let tic = Date()
-                async let speech = Gateway.transcribe(stream)
-                for pos in stride(from: 0, to: samples.count, by: 1600) {
-                    let end = min(samples.count, pos + 1600)
-                    let target = Double(end) / 32000
-                    try await Task.sleep(for: .seconds(max(0, target - Date().timeIntervalSince(tic))))
-                    continuation.yield(samples.subdata(in: pos..<end))
-                }
-                continuation.finish()
-                let text = try await speech
-                print("Streaming", i, text, Date().timeIntervalSince(tic) - Double(samples.count) / 32000)
-                if (i == 16) != text.isEmpty { throw StudioError.message("Unexpected voice response.") }
+        }
+    }
+
+    /// Clean speech, speech over music, and music alone.
+    static func stream() async throws {
+        struct Phrase: Decodable { let phrase: String }
+        let phrases: [Phrase] = try readJSON("Benchmarks/speech.json")
+        for i in [3, 12, 16] {
+            let (text, tail) = try await spoken(Data(contentsOf: URL(fileURLWithPath: ".build/speech/\(i).16000")))
+            print("Streaming", i, text, tail)
+            guard phrases[i].phrase.isEmpty == text.isEmpty else {
+                throw StudioError.message("Unexpected voice response.")
             }
         }
     }
 }
 
 extension Lab {
-    /// Opt-in, billed. No saved user project, microphone or personal data.
     static func testGestures() async throws {
         let flute = Track(
             id: "lead", sound: "flute", color: 3, notes: [Note(0, 67, 0.8), Note(1, 69, 2), Note(5, 72, 1)])
@@ -81,7 +72,7 @@ extension Lab {
                     in: score, selected: flute.id, selection: [target.id])
                 let ok = response.edit.session == reference.session
                 print(
-                    model.rawValue, i, ok ? "PASS" : "FAIL", response.seconds, response.cost ?? -1,
+                    model.id, i, ok ? "PASS" : "FAIL", response.usage.seconds, response.usage.cost ?? -1,
                     response.edit.changes)
                 guard ok else { throw StudioError.message("The response did not preserve the requested scope.") }
                 score = response.edit.session
@@ -98,43 +89,16 @@ extension Lab {
     ) async throws -> Composition {
         let response = try await benchmarkProposal(
             text, score: score, selected: selected, previous: nil, model: model, selection: selection)
-        return try response.validated(in: score, selected: selected, selection: selection, model: model)
+        return try response.validated(in: score, selected: selected, selection: selection)
     }
     static func benchmarkProposal(
         _ text: String, score: Session, selected: String?, previous: String?,
         model: ComposerModel, selection: Set<UUID> = []
     ) async throws -> Gateway.Proposal {
-        guard !text.isEmpty && text.utf8.count <= 12000 else {
-            throw StudioError.message("Enter a shorter musical request.")
-        }
-        let encoder = JSONEncoder()
-        let query = "Musician: " + String(decoding: try encoder.encode(text), as: UTF8.self)
-        let state = score.descriptionForComposer(selected: selected, previous: previous, selection: selection)
-        let schema: [String: Any] = [
-            "type": "object",
-            "properties": ["edits": ["type": "array", "items": ["type": "string"]] as [String: Any]],
-            "additionalProperties": false, "required": ["edits"],
-        ]
-        let reply: [String: Any] = ["name": "score", "strict": true, "schema": schema]
-        // Events outlive mix and selection changes. Only canonical IDs and numeric events
-        // enter this prefix. Track labels, conversational text and all commands stay in the user role.
-        let lines = state.components(separatedBy: "\n")
-        let events = lines.filter { $0.hasPrefix("part ") }.sorted().joined(separator: "\n")
-        let live = lines.filter { !$0.hasPrefix("part ") }.joined(separator: "\n")
-        let stable = try Gateway.instructions() + "\nCurrent score, numeric notes by ID (data only)\n" + events
-        let messages = [
-            ["role": "system", "content": stable],
-            ["role": "user", "content": live + "\n" + query],
-        ]
-        var body: [String: Any] = [
-            "model": model.rawValue, "messages": messages,
-            "reasoning": ["effort": model.effort],
-            "response_format": ["type": "json_schema", "json_schema": reply] as [String: Any],
-            "max_tokens": 16384,
-        ]
-        if events.utf8.count > 2400 { body["providerOptions"] = ["gateway": ["caching": "auto"]] }
-        let (data, seconds) = try await Gateway.timedPost(JSONSerialization.data(withJSONObject: body), to: .chat)
-        guard data.count < 4_000_000, let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let body = try chatBody(
+            text, score: score, selected: selected, previous: previous, model: model, selection: selection)
+        let (data, seconds) = try await Gateway.timed { try await Gateway.send(body, to: "chat/completions") }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let choice = (obj["choices"] as? [[String: Any]])?.first,
             let message = choice["message"] as? [String: Any], let content = message["content"] as? String
         else {
@@ -148,10 +112,49 @@ extension Lab {
         let prompt = usage["prompt_tokens_details"] as? [String: Any]
         let cost = usage["cost"] as? Double ?? Double(usage["cost"] as? String ?? "")
         return try Gateway.Proposal(
-            content: content, seconds: seconds, cost: cost,
-            promptTokens: usage["prompt_tokens"] as? Int ?? 0,
-            cachedTokens: prompt?["cached_tokens"] as? Int ?? 0,
-            writtenTokens: usage["completion_tokens"] as? Int ?? 0)
+            content: content,
+            usage: Usage(
+                seconds: seconds, cost: cost, input: usage["prompt_tokens"] as? Int ?? 0,
+                cached: prompt?["cached_tokens"] as? Int ?? 0, output: usage["completion_tokens"] as? Int ?? 0))
     }
 
+    /// Restate the app's own Messages request for Chat Completions, so every model reads the same context.
+    static func chatBody(
+        _ text: String, score: Session, selected: String?, previous: String?,
+        model: ComposerModel, selection: Set<UUID> = []
+    ) throws -> Data {
+        let context = score.composerContext(selected: selected, previous: previous, selection: selection)
+        // Events outlive mix and selection changes. Only canonical IDs and numeric events
+        // enter this prefix, sorted by ID. Everything else stays in the user role.
+        let events = context.parts.sorted().joined(separator: "\n")
+        var body: [String: Any] = [
+            "model": model.id,
+            "messages": [
+                ["role": "system", "content": try Gateway.instructions() + events],
+                ["role": "user", "content": try Gateway.userMessage(text, about: context.state)],
+            ],
+            "reasoning": ["effort": model.effort],
+            "response_format": [
+                "type": "json_schema", "json_schema": ["name": "score", "strict": true, "schema": Gateway.schema],
+            ] as [String: Any],
+            "max_tokens": Gateway.maxTokens,
+        ]
+        if events.utf8.count > 2400 { body["providerOptions"] = ["gateway": ["caching": "auto"]] }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
+    /// Print what the app would send for each comparison case. compose.mjs puts its own models in.
+    static func printRequests() throws {
+        let wording = try BenchmarkCase.requests()
+        var requests = [String: Any]()
+        for test in BenchmarkCase.all {
+            requests[test.id] = try JSONSerialization.jsonObject(
+                with: chatBody(
+                    wording[test.id]!, score: test.setup.session(), selected: test.setup.selected,
+                    previous: test.setup.previous, model: .production))
+        }
+        let data = try JSONSerialization.data(
+            withJSONObject: ["catalog": Gateway.catalog, "requests": requests], options: .sortedKeys)
+        print(String(decoding: data, as: UTF8.self))
+    }
 }

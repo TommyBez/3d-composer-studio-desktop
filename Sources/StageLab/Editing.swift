@@ -1,9 +1,9 @@
 import Foundation
+import LabSupport
 import Music
 import StageKit
 
 extension StageLab {
-    /// Time host-side publishing and scene preparation separately from audio / GPU rendering.
     static func measureEditing() throws {
         let bank = try SoundBank(loadSamples: false)
         for size in [8, 64] {
@@ -29,7 +29,7 @@ extension StageLab {
                 let b = now()
                 try device.update(next)
                 let c = now()
-                stage.update(next, revision: UInt64(i + 1))
+                stage.update(next)
                 let d = now()
                 if i > 0 {
                     for (n, value) in [b - a, c - b, d - c, d - a].enumerated() { times[n].append(value) }
@@ -39,10 +39,8 @@ extension StageLab {
                 song = next
             }
             for (i, key) in ["validate", "publish", "scene", "total"].enumerated() {
-                let ms = times[i].sorted()
-                print(
-                    size, "tracks", key, "ms p50", ms[ms.count / 2], "p95", ms[95 * ms.count / 100], "max", ms.last!
-                )
+                let ms = Percentiles(times[i])
+                print(size, "tracks", key, "ms p50", ms[50], "p95", ms[95], "max", ms.max)
             }
         }
     }

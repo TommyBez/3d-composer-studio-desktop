@@ -1,7 +1,7 @@
 //! Lead synthesizers, from a silver box to a theremin.
+use super::key::{audible, fall, Key, Lanes};
 use super::osc::{chopped, pulses, saws, synced, Diode, Stack, Steep};
-use super::{ease, fall, Key, Lanes};
-use crate::math::{saturate, sine, sines, Bank, Chunk, Filter, Lowpass, CHUNK};
+use crate::math::{ease, saturate, sine, sines, Bank, Chunk, Filter, Lowpass, CHUNK};
 use crate::simd::F4;
 
 // The highpass that keeps detuned lows from rumbling below the note.
@@ -223,10 +223,8 @@ impl Chip {
             blip + k.slide(frame / FRAMES, 0.03)
                 + k.vibrato(frame / FRAMES, 7.5, 0.5 * k.motion, 0.16)
         });
-        // The second channel runs up and down the octave, two frames a step.
         let octave = if frame as u32 % 4 < 2 { 2. } else { 1. };
         self.channels.detune(0, F4::new([1., octave, 1., 1.]));
-        // A square opens the note, then a thinner pulse takes over.
         let duty = if frame < 2. {
             0.5
         } else if key.touch > 0.72 {
@@ -299,8 +297,7 @@ impl Theremin {
             let hz = key.hz * (i + 1) as f32;
             let body = 1. / (1. + (hz / 2700.).powi(4)).sqrt();
             let level = if i == 0 { 1. } else { voices[i] * body * warm };
-            let audible = ((0.45 - hz / key.rate) * 20.).clamp(0., 1.);
-            ((i + 1) as f32, level * audible, 0.)
+            ((i + 1) as f32, level * audible(hz, key.rate), 0.)
         });
         Self {
             partials: Stack::new(key, 0., &voices),

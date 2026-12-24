@@ -2,8 +2,9 @@ import Foundation
 
 package enum Pitch {
     package static let names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
-    package static func pc(_ p: Int) -> Int { (p % 12 + 12) % 12 }
+    static func pc(_ p: Int) -> Int { (p % 12 + 12) % 12 }
     package static func name(_ p: Int) -> String { names[pc(p)] + "\(p / 12 - 1)" }
+    package static func isBlackKey(_ p: Int) -> Bool { [1, 3, 6, 8, 10].contains(pc(p)) }
     package static func delta(_ p: Int) -> Int { pc(p + 5) - 5 }
     static func split(_ name: String) -> (Int, String)? {
         var rest = name[...]
@@ -15,7 +16,7 @@ package enum Pitch {
         if offset != 0 { rest.removeFirst() }
         return (natural + offset, String(rest))
     }
-    package static func parse(_ text: String) throws -> Int {
+    static func parse(_ text: String) throws -> Int {
         let value = text.replacingOccurrences(of: "♭", with: "b").replacingOccurrences(of: "♯", with: "#")
         if let n = Int(value), (0...127).contains(n) { return n }
         guard let (note, number) = split(value), let octave = Int(number), (-1...9).contains(octave),
@@ -30,7 +31,7 @@ package struct Chord: Sendable {
     package var bass: Int
     package var quality: String
     package var intervals: [Int]
-    package var minor: Bool { intervals.contains(3) && !intervals.contains(4) }
+    var minor: Bool { intervals.contains(3) && !intervals.contains(4) }
     package var key: String { Pitch.names[root] + (minor ? "m" : "") }
     package var label: String { offset(0) }
     package static let common = [
@@ -74,7 +75,6 @@ package struct Chord: Sendable {
         if let values = Self.table[q] {
             intervals = values
         } else {
-            // Derive altered and added degrees without reducing the chord to a major triad.
             var base = q
             var extra = [Int]()
             for (ending, value) in [
@@ -90,8 +90,8 @@ package struct Chord: Sendable {
         }
         quality = q
     }
-    package var bassNote: Int { 28 + Pitch.pc(bass - 28) }
-    package func voiced(previous: [Int] = []) -> [Int] {
+    var bassNote: Int { 28 + Pitch.pc(bass - 28) }
+    func voiced(previous: [Int] = []) -> [Int] {
         let pcs = Array(Set(intervals.map { Pitch.pc(root + $0) })).sorted()
         var best = [Int]()
         var minimum = Int.max
@@ -108,7 +108,11 @@ package struct Chord: Sendable {
         }
         return best
     }
-    package func adapt(_ pitch: Int, to new: Self) -> Int {
+    func closest(to note: Int) -> Int {
+        let pitches = intervals.map { note + Pitch.delta(root + $0 - note) }
+        return pitches.min { abs($0 - note) < abs($1 - note) } ?? note
+    }
+    func adapt(_ pitch: Int, to new: Self) -> Int {
         let pc = Pitch.pc(pitch - root)
         let relative = intervals.firstIndex { Pitch.pc($0) == pc }
         let target: Int
@@ -120,44 +124,5 @@ package struct Chord: Sendable {
             target = new.root + pc
         }
         return (pitch + Pitch.delta(target - pitch)).clamped(0, 127)
-    }
-}
-
-package struct Starter: Decodable, Sendable, Identifiable {
-    private struct Layer: Decodable, Sendable {
-        let id, instrument: String
-        let level, pan, reverb, delay, tone: Double
-        let notes: [[Double]]
-    }
-    package var id: String { group + "/" + name }
-    package let name, group: String
-    package let chords: [String]
-    package let bpm, swing: Double
-    package let grid: Int
-    private let tracks: [Layer]
-    package static let all: [Starter] = Assets.decode("Starters.json")
-    package var count: Int { tracks.count }
-    package var song: Session {
-        var session = Session(title: name, bpm: bpm, chords: chords)
-        session.swing = swing
-        session.swingGrid = grid
-        for (i, t) in tracks.enumerated() {
-            var strip = Track(
-                id: t.id, sound: t.instrument, color: i,
-                notes: t.notes.map {
-                    Note($0[0], Int($0[1]), $0[2], Int($0[3]).clamped(1, 127))
-                })
-            strip.level = t.level
-            strip.pan = 0.5 + t.pan * 0.5
-            strip.reverb = t.reverb
-            strip.delay = t.delay
-            strip.tone = t.tone
-            if strip.sound == "organ" && group == "From the web" {
-                strip.rotary = 0.68
-                strip.phaser = 0.42
-            }
-            session.tracks.append(strip)
-        }
-        return session
     }
 }

@@ -80,7 +80,7 @@ final class SkyView: MTKView {
         enableSetNeedsDisplay = false
         do {
             renderer = try Renderer(device: device)
-            renderer?.scene.update(studio.song, revision: studio.revision)
+            renderer?.scene.update(studio.song)
             revision = studio.revision
         } catch { Task { @MainActor in studio.fail(error) } }
         setAccessibilityElement(true)
@@ -105,7 +105,7 @@ final class SkyView: MTKView {
         return renderer?.scene.hit(x: point.x * 2 / bounds.width - 1, y: isFlipped ? -y : y)
     }
     override func mouseMoved(with event: NSEvent) {
-        guard let owner, window === owner.window, !owner.immersive else { return }
+        guard let owner, window === owner.window, !owner.layout.immersive else { return }
         let hit = picked(convert(event.locationInWindow, from: nil))
         if owner.hoverNote != hit { owner.hoverNote = hit }
         (hit == nil ? NSCursor.openHand : NSCursor.pointingHand).set()
@@ -151,7 +151,7 @@ final class SkyView: MTKView {
             let frame = clock.frame
             let rate = studio.song.framesPerBeat
             let beat = Double(frame) / rate
-            let estimate = anchorBeat + (now - anchorTime) * 48000 / rate
+            let estimate = anchorBeat + (now - anchorTime) * Double(Session.rate) / rate
             if !isRunning || abs(estimate - beat) > 0.08 || now - anchorTime > 0.3 {
                 anchorBeat = beat
                 anchorTime = now
@@ -159,7 +159,7 @@ final class SkyView: MTKView {
                 anchorBeat += (beat - estimate) * 0.13
             }
             lastFrame = frame
-            position = (anchorBeat + (now - anchorTime) * 48000 / rate)
+            position = (anchorBeat + (now - anchorTime) * Double(Session.rate) / rate)
                 .truncatingRemainder(dividingBy: studio.song.beats)
         }
         isRunning = running
@@ -169,7 +169,7 @@ final class SkyView: MTKView {
         guard let studio = owner, let renderer, let window, window.isVisible, !window.isMiniaturized,
             bounds.width > 1, bounds.height > 1
         else { return }
-        guard studio.testing || window.occlusionState.contains(.visible) else { return }
+        guard studio.environment.drawsBehindOtherWindows || window.occlusionState.contains(.visible) else { return }
         let now = CACurrentMediaTime()
         let focus = studio.focusLens ? studio.selected : nil
         let force =
@@ -181,7 +181,7 @@ final class SkyView: MTKView {
             return
         }
         if revision != studio.revision {
-            renderer.scene.update(studio.song, revision: studio.revision)
+            renderer.scene.update(studio.song)
             revision = studio.revision
         }
         guard let drawable = currentDrawable else { return }
@@ -219,10 +219,10 @@ final class SkyView: MTKView {
         down = convert(event.locationInWindow, from: nil)
         downHit = picked(down)
         if event.clickCount > 1 {
-            if let hit = downHit, !studio.immersive, window === studio.window {
+            if let hit = downHit, !studio.layout.immersive, window === studio.window {
                 studio.openEditor(hit.track)
             } else {
-                studio.immersive.toggle()
+                studio.layout.immersive.toggle()
             }
             return
         }
@@ -262,7 +262,7 @@ final class SkyView: MTKView {
             owner.select(id)
             if event.modifierFlags.contains(.option) {
                 owner.inspect(id)
-            } else if owner.tracksHidden && !owner.immersive {
+            } else if owner.layout.tracksHidden && !owner.layout.immersive {
                 owner.show(owner.song.tracks[index].name)
             }
         }
@@ -270,14 +270,14 @@ final class SkyView: MTKView {
     }
     override func magnify(with event: NSEvent) {
         guard let owner else { return }
-        owner.lens.zoom = (owner.lens.zoom * (1 + Float(event.magnification))).clamped(0.5, 2.1)
+        owner.lens.zoom = (owner.lens.zoom * (1 + Float(event.magnification))).clamped(to: Lens.zoomRange)
     }
     override func scrollWheel(with event: NSEvent) {
         guard let owner else { return }
         if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
             owner.lens.roll += Float(event.scrollingDeltaX) * 0.003
         } else {
-            owner.lens.zoom = (owner.lens.zoom + Float(event.scrollingDeltaY) * 0.003).clamped(0.5, 2.1)
+            owner.lens.zoom = (owner.lens.zoom + Float(event.scrollingDeltaY) * 0.003).clamped(to: Lens.zoomRange)
         }
     }
     override func rightMouseDown(with event: NSEvent) { owner?.lens = Lens() }
@@ -289,6 +289,10 @@ struct StageSurface: NSViewRepresentable {
     func updateNSView(_ nsView: SkyView, context: Context) {}
 }
 
+extension Lens {
+    /// For the gestures; the slider ends at 2.
+    fileprivate static let zoomRange: ClosedRange<Float> = 0.5...2.1
+}
 struct StageHeader: View {
     @Bindable var studio: Studio
     @State private var options = false
@@ -299,7 +303,7 @@ struct StageHeader: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "circle.hexagongrid").font(.ui(14, .medium))
-                    Text(Lens.names[studio.lens.mode]).font(.ui(12, .medium))
+                    Text(studio.lens.mode.label).font(.ui(12, .medium))
                     Image(systemName: "chevron.down").font(.ui(9, .bold)).opacity(0.76)
                 }
                 .padding(.horizontal, 11).frame(height: 30)
@@ -314,29 +318,12 @@ struct StageHeader: View {
                         Button("Reset") { studio.lens = Lens() }.buttonStyle(.plain).foregroundStyle(Color.lime)
                     }
                     Picker("Light", selection: $studio.lens.mode) {
-                        ForEach(Lens.names.indices, id: \.self) { i in Text(Lens.names[i]).tag(i) }
+                        ForEach(Lens.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .labelsHidden().pickerStyle(.segmented)
-                    ForEach(["Zoom", "Bloom", "Motion"], id: \.self) { title in
-                        HStack(spacing: 12) {
-                            Text(title).font(.ui(12)).frame(width: 48, alignment: .leading)
-                            Fader(
-                                value: Binding(
-                                    get: {
-                                        Double(
-                                            title == "Zoom"
-                                                ? studio.lens.zoom
-                                                : title == "Bloom" ? studio.lens.glow : studio.lens.motion)
-                                    },
-                                    set: { value in
-                                        switch title {
-                                        case "Zoom": studio.lens.zoom = Float(value)
-                                        case "Bloom": studio.lens.glow = Float(value)
-                                        default: studio.lens.motion = Float(value)
-                                        }
-                                    }), range: (title == "Zoom" ? 0.5 : 0)...2, reset: 1)
-                        }
-                    }
+                    slider("Zoom", \.zoom, from: 0.5)
+                    slider("Bloom", \.glow)
+                    slider("Motion", \.motion)
                     Toggle("Beat rings", isOn: $studio.lens.rings)
                     Toggle("Emphasize selected track", isOn: $studio.focusLens)
                     Line()
@@ -369,12 +356,19 @@ struct StageHeader: View {
                 Glyph("rectangle.on.rectangle", "Open a projection window", size: 14, box: 28, base: .white) {
                     studio.projection()
                 }
-                Glyph("arrow.up.left.and.arrow.down.right", "Immersive view (F)", size: 14, box: 28, base: .white) {
-                    studio.immersive = true
-                }
+                Glyph("arrow.up.left.and.arrow.down.right", .immersive, studio, size: 14, box: 28, base: .white)
             }
             .padding(.horizontal, 4).frame(height: 32)
             .plate(.black.opacity(0.62), radius: 16, outline: .white.opacity(0.17))
+        }
+    }
+    private func slider(_ title: String, _ path: WritableKeyPath<Lens, Float>, from low: Double = 0) -> some View {
+        HStack(spacing: 12) {
+            Text(title).font(.ui(12)).frame(width: 48, alignment: .leading)
+            Fader(
+                value: Binding(
+                    get: { Double(studio.lens[keyPath: path]) },
+                    set: { studio.lens[keyPath: path] = Float($0) }), range: low...2, reset: 1)
         }
     }
 }

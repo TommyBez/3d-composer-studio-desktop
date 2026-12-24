@@ -1,16 +1,27 @@
 import Foundation
 
-/// A local note envelope uses musical time and follows duration and pitch edits.
-/// A stroke replaces only one lane. The other lane keeps every original point.
 package struct ExpressionCurve: Sendable, Equatable {
     package enum Lane: String, CaseIterable, Sendable {
         case pitch = "Pitch"
         case pressure = "Pressure"
-        package var limit: ClosedRange<Double> { self == .pitch ? -200...200 : 0...140 }
-        package var neutral: Double { self == .pitch ? 0 : 100 }
+        package var limit: ClosedRange<Double> {
+            let range = self == .pitch ? Expression.centsRange : Expression.pressureRange
+            return Double(range.lowerBound)...Double(range.upperBound)
+        }
+        package var neutral: Double {
+            Double(self == .pitch ? Expression.neutral.cents : Expression.neutral.pressure)
+        }
     }
-    package enum Shape: String, Sendable { case vibrato, slide, crescendo, swell, flat }
-    private static let neutral = Expression(cents: 0, pressure: 100)
+    package enum Shape: String, CaseIterable, Sendable {
+        case vibrato, slide, crescendo, swell, flat
+        package var lane: Lane? {
+            switch self {
+            case .vibrato, .slide: .pitch
+            case .crescendo, .swell: .pressure
+            case .flat: nil
+            }
+        }
+    }
     package private(set) var points: [Expression]
     package init(_ note: Note) {
         let path = note.expression ?? []
@@ -18,10 +29,10 @@ package struct ExpressionCurve: Sendable, Equatable {
             points = path
             return
         }
-        let n = path.count < 2 ? 48 : (path.count - 1) * (63 / (path.count - 1)) + 1
+        let n = path.count < 2 ? 48 : (path.count - 1) * ((Expression.maxPoints - 1) / (path.count - 1)) + 1
         points = (0..<n)
             .map { i in
-                guard path.count > 1 else { return Self.neutral }
+                guard path.count > 1 else { return Expression.neutral }
                 let x = Double(i * (path.count - 1)) / Double(n - 1)
                 let j = Int(x)
                 let a = path[j]
@@ -32,12 +43,12 @@ package struct ExpressionCurve: Sendable, Equatable {
                 return Expression(cents: between(a.cents, b.cents), pressure: between(a.pressure, b.pressure))
             }
     }
-    package var value: [Expression]? { points.allSatisfy { $0 == Self.neutral } ? nil : points }
+    package var value: [Expression]? { points.allSatisfy { $0 == Expression.neutral } ? nil : points }
     package func level(_ lane: Lane, at index: Int) -> Double {
         lane == .pitch ? Double(points[index].cents) : Double(points[index].pressure)
     }
     private mutating func set(_ lane: Lane, _ i: Int, _ value: Double) {
-        let v = Int16(value.clamped(lane.limit.lowerBound, lane.limit.upperBound).rounded())
+        let v = Int16(value.clamped(to: lane.limit).rounded())
         let old = points[i]
         points[i] =
             lane == .pitch

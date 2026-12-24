@@ -7,7 +7,7 @@ struct StudioGuide: View {
     @State private var section = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            PanelTitle("Orbita guide", studio)
+            PanelTitle("Orbita guide", studio.layout)
             Picker("Section", selection: $section) {
                 Text("Create").tag(0)
                 Text("Voice").tag(1)
@@ -21,7 +21,7 @@ struct StudioGuide: View {
                     case 0:
                         block(
                             "Start a session",
-                            "Play Night Drive with Space, pick a starting point with ⇧⌘O, or start a blank project with ⌘N. Every note is editable."
+                            "Play Night Drive with \(Command.play.shortcut.inTip), pick a starting point with \(Command.library.shortcut.inTip), or start a blank project with \(Command.newProject.shortcut.inTip). Every note is editable."
                         )
                         block(
                             "Direct the music",
@@ -36,7 +36,7 @@ struct StudioGuide: View {
                             ], id: \.self
                         ) { prompt in
                             Button {
-                                studio.panel = nil
+                                studio.layout.panel = nil
                                 studio.prompt = prompt
                                 studio.focusComposer()
                             } label: {
@@ -65,15 +65,15 @@ struct StudioGuide: View {
                     case 1:
                         block(
                             "Give a direction",
-                            "Press V and say what should change. Use Shift-V for a sequence of instructions. Wait for a short pause between directions. Stop ends listening. Esc also cancels pending requests."
+                            "Press \(Command.voice.shortcut.inTip) and say what should change. Use \(Command.handsFree.shortcut.spelled("-")) for a sequence of instructions. Wait for a short pause between directions. Stop ends listening. \(Command.escape.shortcut.inTip) also cancels pending requests."
                         )
                         block(
                             "Sing a part",
-                            "Press R and choose melody, bass or rhythm. Use headphones and follow the one-bar count-in. Sing one pitch at a time, or repeat a syllable to play the current chords. Select an empty pitched track first to use that instrument. Record → Add last take as audio keeps a copy of the previous performance. Use it before another recording or a project change."
+                            "Press \(Command.record.shortcut.inTip) and choose melody, bass or rhythm. Use headphones and follow the one-bar count-in. Sing one pitch at a time, or repeat a syllable to play the current chords. Select an empty pitched track first to use that instrument. Record → Add last take as audio keeps a copy of the previous performance. Use it before another recording or a project change."
                         )
                         block(
                             "Shape a vocal",
-                            "Choose Record vocals to keep the audio. Press I to choose a voice, adjust clip gain or extract a new MIDI track. The original recording stays in the project."
+                            "Choose Record vocals to keep the audio. Press \(Command.inspector.shortcut.inTip) to choose a voice, adjust clip gain or extract a new MIDI track. The original recording stays in the project."
                         )
                         block(
                             "Bring in a file",
@@ -81,31 +81,27 @@ struct StudioGuide: View {
                         )
                         block(
                             "Voice and privacy",
-                            "Voice commands, including background audio, are transcribed online. Requests include the score and mix. Record (R) keeps your audio on this Mac."
+                            "Voice commands, including background audio, are transcribed online. Requests include the score and mix. \(Command.record.hint("Record")) keeps your audio on this Mac."
                         )
                     case 2:
                         shortcuts(
                             "STAGE & SESSION",
                             [
-                                ("Space / ⇧ Space", "Play or pause / Stop and rewind"), ("Return", "Rewind"),
-                                ("L / K", "Loop / Metronome"),
-                                ("T / E / I", "Tracks / Editor / Inspector"),
-                                ("1 / 2 / 3", "Arrangement / Piano roll / Mixer"),
-                                ("⇧ E / F", "Expand editor / Immersive stage"),
-                                ("M / S", "Mute / Solo selected track"),
-                                ("⌘ K", "Focus composer"), ("V / ⇧ V / R", "Command / Hands-free / Record"),
-                                ("⇧ ⌘ P", "Projection window"), ("Esc", "Cancel, clear selection or close panels"),
+                                row(.play, .stop), row(.rewind), row(.loop, .metronome),
+                                row(.tracks, .editor, .inspector), row(.arrangement, .pianoRoll, .mixer),
+                                row(.expandEditor, .immersive), row(.mute, .solo), row(.composer),
+                                row(.voice, .handsFree, .record), row(.projection), row(.escape),
                             ])
                         Line()
                         shortcuts(
                             "EDITING",
                             [
-                                ("⌘ T / ⇧ ⌘ D", "Add / Duplicate track"), ("⌘ J", "Harmony and loop length"),
+                                row(.addTrack, .duplicateTrack), row(.harmony),
                                 ("Double-click", "Add or remove a note"), ("⌥ drag", "Duplicate while dragging"),
-                                ("P / G / Q", "Draw / Snap / Quantize"), ("⌃ drag", "Bypass grid"),
+                                row(.draw, .snap, .quantize), ("⌃ drag", "Bypass grid"),
                                 ("↑ ↓ / ⇧ ↑ ↓", "Move by semitone / octave"),
-                                ("⌥ ← →", "Resize selected notes"), ("⌘ D", "Duplicate selected notes"),
-                                ("⌘ Z / ⇧ ⌘ Z", "Undo / Redo"), ("⌘ S / ⌘ E", "Save / Export"),
+                                ("⌥ ← →", "Resize selected notes"), row(.duplicateNotes),
+                                row(.undo, .redo), row(.save, .export),
                             ])
                     default:
                         Text(credits).font(.ui(12)).lineSpacing(3).foregroundStyle(Color.quiet)
@@ -132,6 +128,12 @@ struct StudioGuide: View {
             Text(title).font(.ui(14, .semibold))
             Text(text).fixedSize(horizontal: false, vertical: true).lineSpacing(2).foregroundStyle(Color.quiet)
         }
+    }
+    private func row(_ commands: Command...) -> (String, String) {
+        (
+            commands.map(\.shortcut.inGuide).joined(separator: " / "),
+            commands.map(\.guide).joined(separator: " / ")
+        )
     }
     private func shortcuts(_ title: String, _ rows: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {

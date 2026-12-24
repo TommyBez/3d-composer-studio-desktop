@@ -2,12 +2,13 @@ use crate::math::{
     cents, harmonic, pole, pulse, saturate, saw, saws, sine, sines, step, Chunk, Filter, Lowpass,
     Noise, CHUNK,
 };
+use crate::note::{Note, Played};
 use crate::simd::F4;
-use crate::{Driver, Note, Sound};
+use crate::sound;
 
 pub(crate) struct Synth {
-    gesture: crate::Gesture,
-    sound: Sound,
+    gesture: crate::gesture::Gesture,
+    sound: sound::Synth,
     // Seven oscillators. The last lane of an ensemble is muted.
     phases: [f32; 8],
     detune: [f32; 8],
@@ -23,6 +24,7 @@ pub(crate) struct Synth {
     accent: f32,
     accent_pole: f32,
     fixed: f32,
+    vibrato: f32,
     motion: f32,
     breath: Noise,
     filter: Lowpass,
@@ -35,133 +37,209 @@ pub(crate) struct Synth {
     mask: [f32; 6],
 }
 
-impl Synth {
-    pub fn play(n: &Note) -> (Driver, f32, f32, f32) {
-        use Sound::*;
-        let mut rand = Noise(n.seed);
-        let mut phases = [0.; 8];
-        let mut detune = [1.; 8];
-        let mut lfo_speed = 4.95;
-        let mut scoop = 0.;
-        let mut slide_time = 0.019;
-        let mut slide: f32 = 0.;
-        let v = n.v;
-        let energy = (n.touch * 0.68 + 0.32 * v).clamp(0.01, 1.);
-        let (rise, fall, gain, cutoff, decay, sustain, spread) = match n.sound {
-            Organ => (0.017, 0.444, 0.049, 5050., 0.155, 0.87, 2.45),
-            Poly => (0.033, 0.57, 0.083, 3370., 0.44, 0.78, 10.2),
-            Pad => (0.123, 1.35, 0.092, 1710., 0.72, 0.80, 11.0),
-            Strings => (0.093, 0.815, 0.09, 4640., 0.42, 0.86, 14.5),
-            Lead | Pulse => {
-                let lead = n.sound == Lead;
-                // Portamento is reserved for a connected phrase. A detached
-                // note has its own articulation, even at a large pitch jump.
-                let connected = n.glide != 0.;
-                if connected {
-                    scoop = n.glide * 100.;
-                    slide_time = 0.012 + 0.027 * n.motion;
-                } else if n.gate > 0.67 && lead {
-                    scoop = -925. * n.motion;
-                    slide = 0.15 + 0.24 * n.motion;
-                    slide_time = 0.086;
-                }
-                lfo_speed = 4.87 + rand.next() * 0.42;
-                (
-                    if connected {
-                        0.017
-                    } else if slide > 0. {
-                        0.037
-                    } else {
-                        0.024
-                    },
-                    0.344,
-                    if lead { 0.106 } else { 0.11 },
-                    (n.hz * 5.0).clamp(1750., 5150.),
-                    0.266,
-                    if lead { 0.72 } else { 0.79 },
-                    9.75,
-                )
-            }
-            Analog => (
-                0.0048,
-                0.128,
-                0.44,
-                (n.hz * 6.4).clamp(279., 1350.),
-                0.151,
-                0.53,
-                4.0,
-            ),
-            Sub => (0.0061, 0.115, 0.388, n.hz * 4., 0.17, 0.74, 0.0),
-            _ => unreachable!(),
-        };
-        let width = (0.24 + n.motion * 1.52) * spread;
-        let inc = n.hz.min(n.rate * 0.43) / n.rate;
-        for i in 0..7 {
-            let ratio = [0.0, -0.75, 0.81, -1.32, 1.18, 0.39, -0.28][i];
-            detune[i] = cents(width * ratio);
-            let initial = if matches!(n.sound, Pad | Poly | Strings | Organ) {
-                rand.next().abs()
-            } else {
-                0.0
-            };
-            phases[i] = (n.elapsed * n.hz * detune[i] + initial).fract();
-        }
-        let edge = cutoff * (0.39 + energy * 1.12);
-        let mut mask = [0.; 6];
-        for (i, m) in mask.iter_mut().enumerate() {
-            *m = ((0.476 - (i as f32 + 1.) * inc) * 18.).clamp(0., 1.);
-        }
-        let model = Synth {
-            gesture: n.gesture,
-            sound: n.sound,
-            phases,
-            detune,
-            increment: inc,
-            lfo: (rand.next() + 1.) * 0.5,
-            lfo_speed: lfo_speed / n.rate,
-            drift: if n.elapsed > 0. || n.gesture.present() {
-                0.
-            } else {
-                cents(scoop) - 1.0
-            },
-            drift_rate: pole(slide_time, n.rate),
-            slide: if slide > 0. { 0. } else { 1. },
-            slide_step: if slide > 0. {
-                1. / (n.rate * slide)
-            } else {
-                0.
-            },
-            decay: (-n.elapsed / decay).exp(),
-            decay_pole: pole(decay, n.rate),
-            accent: (-n.elapsed / 0.039).exp(),
-            accent_pole: pole(0.039, n.rate),
-            fixed: sustain,
-            motion: n.motion,
-            breath: rand,
-            rate: n.rate,
-            cutoff: edge,
-            wind: rand.next().abs(),
-            wind_rate: (0.36 + rand.next() * 0.16) / n.rate,
-            filter: Lowpass::new(Filter::new(edge, 0.68, n.rate)),
-            color: Filter::new(
-                if n.sound == Organ { 2950. } else { n.hz * 3.4 },
-                1.6,
-                n.rate,
-            ),
-            level: energy,
-            mask,
-        };
-        (Driver::Synth(model), rise, fall, gain * v)
-    }
+struct Patch {
+    // Attack and release in seconds.
+    rise: f32,
+    fall: f32,
+    gain: f32,
+    // The timbre at the attack, how fast it settles and the level it holds.
+    cutoff: f32,
+    decay: f32,
+    sustain: f32,
+    // Cents between the oscillators, and whether they start out of phase.
+    spread: f32,
+    scattered: bool,
+    vibrato: f32,
+}
+const PLAIN: Patch = Patch {
+    rise: 0.,
+    fall: 0.,
+    gain: 0.,
+    cutoff: 0.,
+    decay: 0.,
+    sustain: 0.,
+    spread: 0.,
+    scattered: false,
+    vibrato: 0.0014,
+};
 
+pub fn play(n: &Note, sound: sound::Synth) -> Played<Synth> {
+    use sound::Synth::*;
+    let mut rand = Noise(n.seed);
+    let mut phases = [0.; 8];
+    let mut detune = [1.; 8];
+    let mut lfo_speed = 4.95;
+    let mut scoop = 0.;
+    let mut slide_time = 0.019;
+    let mut slide: f32 = 0.;
+    let v = n.v;
+    let energy = n.energy();
+    let patch = match sound {
+        Organ => Patch {
+            rise: 0.017,
+            fall: 0.444,
+            gain: 0.049,
+            cutoff: 5050.,
+            decay: 0.155,
+            sustain: 0.87,
+            spread: 2.45,
+            scattered: true,
+            ..PLAIN
+        },
+        Poly => Patch {
+            rise: 0.033,
+            fall: 0.57,
+            gain: 0.083,
+            cutoff: 3370.,
+            decay: 0.44,
+            sustain: 0.78,
+            spread: 10.2,
+            scattered: true,
+            ..PLAIN
+        },
+        Pad => Patch {
+            rise: 0.123,
+            fall: 1.35,
+            gain: 0.092,
+            cutoff: 1710.,
+            decay: 0.72,
+            sustain: 0.80,
+            spread: 11.0,
+            scattered: true,
+            ..PLAIN
+        },
+        Strings => Patch {
+            rise: 0.093,
+            fall: 0.815,
+            gain: 0.09,
+            cutoff: 4640.,
+            decay: 0.42,
+            sustain: 0.86,
+            spread: 14.5,
+            scattered: true,
+            vibrato: 0.006,
+        },
+        Lead | Pulse => {
+            let lead = sound == Lead;
+            // Portamento is reserved for a connected phrase. A detached
+            // note has its own articulation, even at a large pitch jump.
+            let connected = n.glide != 0.;
+            if connected {
+                scoop = n.glide * 100.;
+                slide_time = 0.012 + 0.027 * n.motion;
+            } else if n.gate > 0.67 && lead {
+                scoop = -925. * n.motion;
+                slide = 0.15 + 0.24 * n.motion;
+                slide_time = 0.086;
+            }
+            lfo_speed = 4.87 + rand.next() * 0.42;
+            Patch {
+                rise: if connected {
+                    0.017
+                } else if slide > 0. {
+                    0.037
+                } else {
+                    0.024
+                },
+                fall: 0.344,
+                gain: if lead { 0.106 } else { 0.11 },
+                cutoff: (n.hz * 5.0).clamp(1750., 5150.),
+                decay: 0.266,
+                sustain: if lead { 0.72 } else { 0.79 },
+                spread: 9.75,
+                vibrato: 0.016,
+                ..PLAIN
+            }
+        }
+        Analog => Patch {
+            rise: 0.0048,
+            fall: 0.128,
+            gain: 0.44,
+            cutoff: (n.hz * 6.4).clamp(279., 1350.),
+            decay: 0.151,
+            sustain: 0.53,
+            spread: 4.0,
+            ..PLAIN
+        },
+        Sub => Patch {
+            rise: 0.0061,
+            fall: 0.115,
+            gain: 0.388,
+            cutoff: n.hz * 4.,
+            decay: 0.17,
+            sustain: 0.74,
+            ..PLAIN
+        },
+    };
+    let width = (0.24 + n.motion * 1.52) * patch.spread;
+    let inc = n.hz.min(n.rate * 0.43) / n.rate;
+    for i in 0..7 {
+        let ratio = [0.0, -0.75, 0.81, -1.32, 1.18, 0.39, -0.28][i];
+        detune[i] = cents(width * ratio);
+        let initial = if patch.scattered {
+            rand.next().abs()
+        } else {
+            0.0
+        };
+        phases[i] = (n.elapsed * n.hz * detune[i] + initial).fract();
+    }
+    let edge = patch.cutoff * (0.39 + energy * 1.12);
+    let mut mask = [0.; 6];
+    for (i, m) in mask.iter_mut().enumerate() {
+        *m = ((0.476 - (i as f32 + 1.) * inc) * 18.).clamp(0., 1.);
+    }
+    let model = Synth {
+        gesture: n.gesture,
+        sound,
+        phases,
+        detune,
+        increment: inc,
+        lfo: (rand.next() + 1.) * 0.5,
+        lfo_speed: lfo_speed / n.rate,
+        drift: if n.elapsed > 0. || n.gesture.present() {
+            0.
+        } else {
+            cents(scoop) - 1.0
+        },
+        drift_rate: pole(slide_time, n.rate),
+        slide: if slide > 0. { 0. } else { 1. },
+        slide_step: if slide > 0. {
+            1. / (n.rate * slide)
+        } else {
+            0.
+        },
+        decay: (-n.elapsed / patch.decay).exp(),
+        decay_pole: pole(patch.decay, n.rate),
+        accent: (-n.elapsed / 0.039).exp(),
+        accent_pole: pole(0.039, n.rate),
+        fixed: patch.sustain,
+        vibrato: patch.vibrato,
+        motion: n.motion,
+        breath: rand,
+        rate: n.rate,
+        cutoff: edge,
+        wind: rand.next().abs(),
+        wind_rate: (0.36 + rand.next() * 0.16) / n.rate,
+        filter: Lowpass::new(Filter::new(edge, 0.68, n.rate)),
+        color: Filter::new(if sound == Organ { 2950. } else { n.hz * 3.4 }, 1.6, n.rate),
+        level: energy,
+        mask,
+    };
+    Played {
+        model,
+        rise: patch.rise,
+        tail: patch.fall,
+        gain: patch.gain * v,
+    }
+}
+
+impl Synth {
     pub fn render(&mut self, left: &mut Chunk, right: &mut Chunk) {
-        use Sound::*;
+        use sound::Synth::*;
         const ZERO: Chunk = [0.; CHUNK];
         let motion = self.motion;
-        // Slow controls first, in parallel: each one only waits for itself.
         let (mut wind, mut vibrato) = (ZERO, ZERO);
         let (mut decay, mut accent) = (ZERO, ZERO);
-        // Most chunks are too far from the end of either cycle to reach it.
         let wraps = self.wind.max(self.lfo) + CHUNK as f32 * self.lfo_speed >= 0.99;
         for i in 0..CHUNK {
             if wraps {
@@ -183,11 +261,6 @@ impl Synth {
             vibrato[i] = sine(vibrato[i]);
         }
         self.tune(wind[0], decay[0], accent[0]);
-        let depth = match self.sound {
-            Lead | Pulse => 0.016,
-            Strings => 0.006,
-            _ => 0.0014,
-        };
         let vibrato_amount = if self.gesture.present() { 0.23 } else { 1.0 };
         let shift = self.glide();
         let (mut pitch, mut pressure) = ([1.; CHUNK], [1.; CHUNK]);
@@ -203,7 +276,7 @@ impl Synth {
                 * pitch[i]
                 * (1.0
                     + shift[i]
-                    + (1.0 - decay[i]) * depth * vibrato[i] * motion * vibrato_amount);
+                    + (1.0 - decay[i]) * self.vibrato * vibrato[i] * motion * vibrato_amount);
             amp[i] = pressure[i] * (self.fixed + (1. - self.fixed) * decay[i]);
         }
         match self.sound {
@@ -212,7 +285,7 @@ impl Synth {
             Analog | Sub => self.bass(&rate, &wind, &decay, left),
             Pad => self.ensemble::<true, false>(&rate, &wind, &vibrato, left, right),
             Poly => self.ensemble::<false, true>(&rate, &wind, &vibrato, left, right),
-            _ => self.ensemble::<false, false>(&rate, &wind, &vibrato, left, right),
+            Strings => self.ensemble::<false, false>(&rate, &wind, &vibrato, left, right),
         }
         if matches!(self.sound, Organ | Analog | Sub) {
             *right = *left;
@@ -236,10 +309,8 @@ impl Synth {
         }
     }
 
-    // A separate timbral envelope follows the key, even when the
-    // amplitude is sustained. The slow modulation stays free per voice.
     fn tune(&mut self, wind: f32, decay: f32, accent: f32) {
-        use Sound::*;
+        use sound::Synth::*;
         let motion = self.motion;
         let (amount, q) = match self.sound {
             Poly => (
@@ -259,12 +330,10 @@ impl Synth {
                 0.77 + 0.51 * motion,
             ),
             Lead | Pulse => (0.76 + 0.31 * decay + 0.14 * motion * wind, 0.76),
-            _ => (0., 0.),
+            Organ | Sub => return,
         };
-        if amount > 0. {
-            self.filter
-                .tune(Filter::new(amount * self.cutoff, q, self.rate))
-        }
+        self.filter
+            .tune(Filter::new(amount * self.cutoff, q, self.rate))
     }
 
     // A wide upward bend starts gently, opens out, then settles just
@@ -285,7 +354,6 @@ impl Synth {
                 *s = self.drift;
                 self.drift *= self.drift_rate;
             }
-            // Too small to change a pitch ratio near one.
             if self.drift.abs() < 1e-9 {
                 self.drift = 0.
             }
@@ -341,7 +409,7 @@ impl Synth {
         left: &mut Chunk,
         right: &mut Chunk,
     ) {
-        let lead = self.sound == Sound::Lead;
+        let lead = self.sound == sound::Synth::Lead;
         let center = if lead { 0.94 } else { 0.77 };
         let spread = if lead { 0.296 } else { 0.45 };
         let (motion, energy, mask) = (self.motion, self.level, self.mask);
@@ -390,7 +458,7 @@ impl Synth {
 
     fn bass(&mut self, rate: &Chunk, wind: &Chunk, decay: &Chunk, out: &mut Chunk) {
         let (mut main, mut second) = ([0.; CHUNK], [0.; CHUNK]);
-        let analog = self.sound == Sound::Analog;
+        let analog = self.sound == sound::Synth::Analog;
         let level = 0.94 + 0.59 * self.level;
         for i in 0..CHUNK {
             main[i] = step(&mut self.phases[0], rate[i]);
@@ -424,7 +492,6 @@ impl Synth {
         }
     }
 
-    // Oscillators advance side by side and feed the stereo filter directly.
     fn ensemble<const PAD: bool, const POLY: bool>(
         &mut self,
         rate: &Chunk,

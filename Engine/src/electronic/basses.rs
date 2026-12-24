@@ -1,7 +1,7 @@
 //! Electronic basses: the lowest octave stays pure and centred, the movement
 //! happens above it.
+use super::key::{fall, Key, Lanes};
 use super::osc::{saws, Stack, Steep};
-use super::{fall, Key, Lanes};
 use crate::math::{saturate, sine, sines, step, Chunk, Filter, CHUNK};
 use crate::simd::F4;
 
@@ -65,7 +65,6 @@ impl Eight {
             };
             drop + k.slide(t, 0.075)
         });
-        // The clipping thins out later than the level, then the key cuts both.
         let decay = 1.1 + 1.6 * key.motion;
         let drive = 1.3 + 4.6 * key.energy * key.energy;
         let level = key.line(|t| fall(t, decay));

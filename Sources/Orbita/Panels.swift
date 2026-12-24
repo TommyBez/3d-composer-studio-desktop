@@ -12,28 +12,27 @@ struct PanelRoot: View {
             case .library: LibraryPanel(studio: studio)
             case .harmony(let index): HarmonyPanel(studio: studio, bar: index)
             case .name: NamePanel(studio: studio)
-            case .options, .input: Preferences(studio: studio)
-            case .save: ExportPanel(studio: studio, dismiss: { studio.panel = nil })
-            case .capture: RecordPanel(studio: studio, dismiss: { studio.panel = nil })
-            case .inspector: Inspector(studio: studio).frame(height: 580)
+            case .settings: Preferences(studio: studio)
+            case .export: ExportPanel(studio: studio, dismiss: { studio.layout.panel = nil })
+            case .record: RecordPanel(studio: studio, dismiss: { studio.layout.panel = nil })
             }
         }
         .background(Color.desk).foregroundStyle(Color.bright)
-        .onExitCommand { studio.panel = nil }
+        .onExitCommand { studio.layout.panel = nil }
     }
 }
 struct PanelTitle: View {
     let title: String
-    let studio: Studio
-    init(_ title: String, _ s: Studio) {
+    let layout: Layout
+    init(_ title: String, _ layout: Layout) {
         self.title = title
-        studio = s
+        self.layout = layout
     }
     var body: some View {
         HStack(spacing: 10) {
             Text(title).font(.ui(19, .semibold)).tracking(-0.3)
             Spacer()
-            Glyph("xmark", "Close (Esc)", size: 13, box: 26) { studio.panel = nil }
+            Glyph("xmark", Command.escape.hint("Close"), size: 13, box: 26) { layout.panel = nil }
         }
     }
 }
@@ -65,30 +64,49 @@ private struct Category: View {
         .buttonStyle(ControlStyle(active: current, base: .quiet))
     }
 }
+private enum InstrumentFilter: Hashable {
+    case all, sampled
+    case family(Instrument.Family)
+    var title: String {
+        switch self {
+        case .all: "All sounds"
+        case .sampled: "Sampled"
+        case .family(let family): family.rawValue
+        }
+    }
+    func accepts(_ i: Instrument) -> Bool {
+        switch self {
+        case .all: true
+        case .sampled: i.hasSamples
+        case .family(let family): i.family == family
+        }
+    }
+}
 struct InstrumentPanel: View {
     let studio: Studio
     let target: String?
-    @State private var family = "All sounds"
+    @State private var filter = InstrumentFilter.all
     @State private var query = ""
     @State private var choice: Instrument?
     @State private var hover: String?
     private var result: [Instrument] {
         Catalog.instruments.filter { i in
-            (family == "All sounds" || i.family == family || family == "Sampled" && i.hasSamples)
+            filter.accepts(i)
                 && (query.isEmpty
-                    || [i.id, i.name, i.family].contains(where: { $0.localizedCaseInsensitiveContains(query) }))
+                    || [i.id, i.name, i.family.rawValue]
+                        .contains(where: { $0.localizedCaseInsensitiveContains(query) }))
         }
     }
     var body: some View {
         VStack(spacing: 17) {
-            PanelTitle(target == nil ? "Add an instrument" : "Change instrument", studio)
+            PanelTitle(target == nil ? "Add an instrument" : "Change instrument", studio.layout)
             Search(query: $query, tip: "Search \(Catalog.instruments.count) instruments").onSubmit { add() }
             HStack(alignment: .top, spacing: 15) {
                 ScrollView {
                     VStack(spacing: 1) {
-                        ForEach(["All sounds", "Sampled"] + Catalog.families, id: \.self) { n in
-                            Category(title: n, current: family == n) {
-                                family = n
+                        ForEach([.all, .sampled] + Catalog.families.map(InstrumentFilter.family), id: \.self) { n in
+                            Category(title: n.title, current: filter == n) {
+                                filter = n
                                 choice = nil
                             }
                         }
@@ -137,7 +155,7 @@ struct InstrumentPanel: View {
                             }
                         }
                     }
-                    .onChange(of: family) { _, _ in
+                    .onChange(of: filter) { _, _ in
                         if let first = result.first { reader.scrollTo(first.id, anchor: .top) }
                     }
                 }
@@ -149,7 +167,7 @@ struct InstrumentPanel: View {
                     Text("\(Pitch.name(p[0])) – \(Pitch.name(p[1]))").font(.digits(12)).foregroundStyle(Color.quiet)
                 }
                 Spacer()
-                Button("Cancel") { studio.panel = nil }.buttonStyle(MainAction(primary: false))
+                Button("Cancel") { studio.layout.panel = nil }.buttonStyle(MainAction(primary: false))
                 Button(target == nil ? "Add track" : "Apply") { add() }.buttonStyle(MainAction())
                     .disabled(result.isEmpty)
             }
@@ -164,7 +182,7 @@ struct InstrumentPanel: View {
     }
     func preview(_ patch: Instrument) {
         studio.audition(patch)
-        if patch.family == "Keyboards" || patch.family == "Strings" {
+        if patch.family == .keyboards || patch.family == .strings {
             studio.audition(patch, pitch: 64, velocity: 68)
             studio.audition(patch, pitch: 67, velocity: 74)
         }
@@ -173,7 +191,7 @@ struct InstrumentPanel: View {
 
 struct LibraryPanel: View {
     let studio: Studio
-    @State private var family = "Featured"
+    @State private var family = Example.featured
     @State private var query = ""
     @State private var selected: String?
     private var items: [Example] {
@@ -186,7 +204,7 @@ struct LibraryPanel: View {
     }
     var body: some View {
         VStack(spacing: 17) {
-            PanelTitle("Projects & starting points", studio)
+            PanelTitle("Projects & starting points", studio.layout)
             Search(query: $query, tip: "Find a style, a project or an instrument")
             HStack(alignment: .top, spacing: 17) {
                 VStack(spacing: 2) {
@@ -258,7 +276,7 @@ struct LibraryPanel: View {
             Line()
             HStack {
                 Button("Open file…") {
-                    studio.panel = nil
+                    studio.layout.panel = nil
                     studio.openProject()
                 }
                 .buttonStyle(MainAction(primary: false))
@@ -287,7 +305,7 @@ struct HarmonyPanel: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
-            PanelTitle("Harmony & loop", studio)
+            PanelTitle("Harmony & loop", studio.layout)
             HStack {
                 Text("One chord per bar").foregroundStyle(Color.quiet)
                 Spacer()
@@ -341,7 +359,7 @@ struct HarmonyPanel: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { studio.panel = nil }.buttonStyle(MainAction(primary: false))
+                Button("Cancel") { studio.layout.panel = nil }.buttonStyle(MainAction(primary: false))
                 Button("Apply") { apply() }.buttonStyle(MainAction()).keyboardShortcut(.defaultAction)
             }
         }
@@ -368,14 +386,11 @@ struct HarmonyPanel: View {
         do {
             var next = studio.song
             guard (1...Session.maxBars).contains(tokens.count) else {
-                throw StudioError.message("Use 1 to 128 bars.")
+                throw StudioError.message("Use 1 to \(Session.maxBars) bars.")
             }
-            next.resize(tokens.count, repeatMusic: repeatNotes)
-            for (i, c) in tokens.enumerated() where next.chords[i] != c {
-                try next.setChord(i, to: c, follow: follow)
-            }
+            try next.setChords(tokens, follow: follow, repeatMusic: repeatNotes)
             try studio.apply(next, name: "harmony")
-            studio.panel = nil
+            studio.layout.panel = nil
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -385,7 +400,7 @@ private struct NamePanel: View {
     @State private var text = ""
     var body: some View {
         VStack(spacing: 16) {
-            PanelTitle("Rename project", studio)
+            PanelTitle("Rename project", studio.layout)
             TextField("Project title", text: $text).textFieldStyle(.plain).font(.ui(15)).padding(11).plate(.well)
                 .onSubmit { save() }
             HStack {
@@ -396,10 +411,10 @@ private struct NamePanel: View {
         .panelStyle(width: 375).onAppear { text = studio.song.title }
     }
     func save() {
-        let name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        let name = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Session.maxTitle))
         if !name.isEmpty {
             studio.edit("rename") { $0.title = name }
-            studio.panel = nil
+            studio.layout.panel = nil
         }
     }
 }

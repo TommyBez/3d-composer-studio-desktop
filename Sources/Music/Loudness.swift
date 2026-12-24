@@ -1,7 +1,7 @@
 import Accelerate
 import Foundation
 
-/// Offline stereo measurement for the engine's fixed 48 kHz sample rate.
+/// Stereo loudness with the filter coefficients for 48 kHz.
 /// ITU-R BS.1770-5 Annex 1, tables 1 and 2. True peak uses a 4x
 /// windowed-sinc estimate. This is a production aid, not a certified meter.
 package struct Loudness: Sendable {
@@ -25,32 +25,35 @@ package struct Loudness: Sendable {
             return out
         }
     }
+    private static let taps = 48
     private static let interpolation: [[Float]] = (1...3)
         .map { phase in
-            let taps = (0..<48)
+            let kernel = (0..<taps)
                 .map { index -> Double in
                     let x = (Double(index - 23) - Double(phase) / 4) * Double.pi
                     let window = 0.42 + 0.5 * cos(x / 24) + 0.08 * cos(2 * x / 24)
                     return sin(x) / x * window
                 }
-            let norm = taps.reduce(0, +)
-            return taps.map { Float($0 / norm) }
+            let norm = kernel.reduce(0, +)
+            return kernel.map { Float($0 / norm) }
         }
-    fileprivate static let step = 48
-    /// Retain the greater intersample peak from either channel for each
-    /// millisecond. Only an explicitly targeted export needs this envelope.
+    /// One peak for each millisecond.
+    fileprivate static let step = Session.rate / 1000
+    /// A gating block is 400 ms long and starts every 100 ms.
+    private static let hop = Session.rate / 10
+    private static let hopsPerBlock = 4
     private static func maximum(_ samples: [Float], wrap: Bool, peaks: inout [Float]) throws -> Double {
         var peak = vDSP.maximumMagnitude(samples)
         let count = samples.count
         let block = step * 1024
-        var source = [Float](repeating: 0, count: block + 47)
+        var source = [Float](repeating: 0, count: block + taps - 1)
         var result = [Float](repeating: 0, count: block)
         var highest = [Float](repeating: 0, count: block)
         for start in stride(from: 0, to: count, by: block) {
             try Task.checkCancellation()
             let n = min(block, count - start)
-            for i in 0..<(n + 47) {
-                let j = start - 23 + i
+            for i in 0..<(n + taps - 1) {
+                let j = start - (taps / 2 - 1) + i
                 if j >= 0 && j < count {
                     source[i] = samples[j]
                 } else {
@@ -61,7 +64,7 @@ package struct Loudness: Sendable {
                 for i in 0..<n { highest[i] = abs(samples[start + i]) }
             }
             for kernel in interpolation {
-                vDSP_desamp(source, 1, kernel, &result, vDSP_Length(n), 48)
+                vDSP_desamp(source, 1, kernel, &result, vDSP_Length(n), vDSP_Length(taps))
                 peak = max(peak, vDSP.maximumMagnitude(result[..<n]))
                 if !peaks.isEmpty {
                     highest.withUnsafeMutableBufferPointer { a in
@@ -88,24 +91,23 @@ package struct Loudness: Sendable {
         }
         var l = Weight()
         var r = Weight()
-        var history = [Double](repeating: 0, count: 4)
+        var history = [Double](repeating: 0, count: Self.hopsPerBlock)
         var blocks = [Double]()
-        // 400 ms windows at a 100 ms hop. Pad only a sub-400 ms clip.
-        let hops = max(4, audio.frames / 4800)
+        let hops = max(Self.hopsPerBlock, audio.frames / Self.hop)
         let absolute = pow(10.0, (-70 + 0.691) / 10.0)
         for j in 0..<hops {
             try Task.checkCancellation()
             var energy = 0.0
-            let start = j * 4800
-            for i in start..<(start + 4800) {
+            let start = j * Self.hop
+            for i in start..<(start + Self.hop) {
                 let left = l.process(i < audio.frames ? audio.left[i] : 0)
                 let right = r.process(i < audio.frames ? audio.right[i] : 0)
                 energy += left * left + right * right
             }
             guard energy.isFinite else { throw StudioError.message("The mix contains invalid samples.") }
-            history[j % 4] = energy
-            if j >= 3 {
-                let mean = history.reduce(0, +) / 19200
+            history[j % Self.hopsPerBlock] = energy
+            if j >= Self.hopsPerBlock - 1 {
+                let mean = history.reduce(0, +) / Double(Self.hopsPerBlock * Self.hop)
                 if mean > absolute { blocks.append(mean) }
             }
         }
@@ -122,13 +124,12 @@ package struct Loudness: Sendable {
     }
 }
 
-/// A linked stereo look-ahead envelope for a delivery loudness request.
-/// Work in dB at 1 ms boundaries and interpolate linear gain per sample.
-/// Both ends of every interval respect its highest reconstructed peak.
 private struct DeliveryGain {
     let peaks: [Float]
     let seamless: Bool
     let ceiling: Double
+    private static let attack: Float = 0.5  // dB for each millisecond
+    private static let release: Float = 0.972  // 35 ms time constant
 
     func envelope(_ gain: Double) throws -> [Float] {
         let limit = Float(pow(10, (ceiling - gain) / 20))
@@ -136,22 +137,18 @@ private struct DeliveryGain {
         for i in peaks.indices where peaks[i] > limit {
             reduction[i] = 20 * log10(peaks[i] / limit)
         }
-        // Six milliseconds of anticipation for a 3 dB excursion. A second
-        // pass propagates the end of a loop back through the downbeat.
         var current: Float = 0
         for _ in 0..<(seamless ? 2 : 1) {
             for i in reduction.indices.reversed() {
-                current = max(reduction[i], current - 0.5)
+                current = max(reduction[i], current - Self.attack)
                 reduction[i] = current
             }
         }
         try Task.checkCancellation()
-        // 35 ms release time constant. Use the same envelope on both sides
-        // of a loop so its join cannot introduce a stereo level jump.
         current = 0
         for _ in 0..<(seamless ? 2 : 1) {
             for i in reduction.indices {
-                current = max(reduction[i], current * 0.972)
+                current = max(reduction[i], current * Self.release)
                 reduction[i] = current
             }
         }
@@ -166,9 +163,8 @@ private struct DeliveryGain {
     }
 }
 extension RenderedAudio {
-    /// An untouched mix never enters this path. Use plain gain if it fits.
-    /// Never shave more than 6 dB off an isolated transient, or chase more
-    /// than 1.25 LU lost to limiting a dense mix.
+    private static let maxReduction = 6.0  // dB
+    private static let maxMakeup = 1.25  // LU
     package mutating func match(_ target: Double, seamless: Bool, ceiling: Double = -1) throws -> Loudness {
         guard (-36 ... -8).contains(target), (-6 ... -0.5).contains(ceiling) else {
             throw StudioError.message("Choose a valid loudness target.")
@@ -186,12 +182,10 @@ extension RenderedAudio {
             return try Loudness(self, seamless: seamless)
         }
         let plan = DeliveryGain(peaks: peaks, seamless: seamless, ceiling: guardLevel)
-        let maximum = min(headroom + 6, requested + 1.25)
+        let maximum = min(headroom + Self.maxReduction, requested + Self.maxMakeup)
         var drive = min(requested, maximum)
         var previous: [Float]?
-        // The BS.1770 gate can move after a transient changes. Correct the
-        // measured result with the ratio of two envelopes, never by applying
-        // another compressor or retaining another full-length copy of the mix.
+        // Limiting a transient can move the BS.1770 gate, so measure again after each envelope.
         for _ in 0..<5 {
             try Task.checkCancellation()
             var next = try plan.envelope(drive)

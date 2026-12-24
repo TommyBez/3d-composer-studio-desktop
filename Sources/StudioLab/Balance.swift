@@ -1,19 +1,18 @@
 import Foundation
+import LabSupport
 import Music
 
 extension Lab {
-    /// Measure recalls, tonal ranges and mixer staging in the same engine as
-    /// the editor. Keep the written velocity, fader defaults and room sends.
-    static func balance() throws {
+    static func balance(write: Bool) throws {
         let bank = try SoundBank()
-        let folder = output.appendingPathComponent("instruments")
+        let folder = Evidence.folder.appendingPathComponent("instruments")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         print("id\tfamily\tkey\tlufs\tpeak\tshort\tlong")
         for patch in Catalog.instruments {
             var t = Track(id: "solo", sound: patch.id, color: 0)
             let keys: [Int]
             if let range = patch.range {
-                let key = (patch.family == "Basses" ? 36 : 60).clamped(range[0], max(range[0], range[1] - 9))
+                let key = patch.typicalKey.clamped(range[0], max(range[0], range[1] - 9))
                 keys = [0, 7, 3, 5, 8, 7, 3, 0].map { (key + $0).clamped(range[0], range[1]) }
             } else if patch.isKit {
                 keys = [36, 42, 38, 46, 36, 42, 38, 42]
@@ -39,9 +38,10 @@ extension Lab {
             let short = try partial(0, mix.frames / 2)
             let long = try partial(mix.frames / 2, mix.frames)
             print(
-                patch.id, patch.family, keys[0], String(format: "%.2f\t%.2f\t%.2f\t%.2f", level, peak, short, long),
+                patch.id, patch.family.rawValue, keys[0],
+                String(format: "%.2f\t%.2f\t%.2f\t%.2f", level, peak, short, long),
                 separator: "\t")
-            if CommandLine.arguments.contains("write") {
+            if write {
                 try mix.write(to: folder.appendingPathComponent(patch.id + ".wav"))
             }
         }
@@ -78,21 +78,23 @@ extension Lab {
 }
 
 extension Lab {
-    /// Compare a fixed gain against the final file at a requested level.
-    /// Use the same stereo signal and the same headroom in both cases.
     static func deliveries() throws {
         let bank = try SoundBank()
         print("name\tlevel\tpeak\tgain-only\tmatched\tmeasured-peak")
         for item in Example.all {
             var mix = try Bounce.render(item.song, bank: bank)
-            if item.name == "Vespers" { try mix.write(to: output.appendingPathComponent("Vespers mix.wav")) }
+            if item.name == "Vespers" {
+                try mix.write(to: Evidence.folder.appendingPathComponent("Vespers mix.wav"))
+            }
             let meter = try Loudness(mix, seamless: true)
             guard let power = meter.integrated, let peak = meter.peak else {
                 throw StudioError.message("Empty mix.")
             }
             let flat = min(-14, power - 1.05 - peak)
             let target = try mix.match(-14, seamless: true)
-            if item.name == "Vespers" { try mix.write(to: output.appendingPathComponent("Vespers delivery.wav")) }
+            if item.name == "Vespers" {
+                try mix.write(to: Evidence.folder.appendingPathComponent("Vespers delivery.wav"))
+            }
             guard let level = target.integrated, let top = target.peak, level.isFinite, top.isFinite, top <= -1,
                 level >= flat - 0.16, level <= -13.8
             else { throw StudioError.message("Check delivery levels for \(item.name).") }
