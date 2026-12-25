@@ -1,7 +1,0 @@
-#!/bin/bash
-set -eu
-w=.build/research/whisper.cpp-1.9.6
-b=.build/research/whisper-cmake
-g=$b/ggml/src
-c++ -O3 -std=c++17 Benchmarks/whisper.cc -I$w/include -I$w/ggml/include -o $b/resident $b/src/libwhisper.a $g/libggml.a $g/libggml-cpu.a $g/ggml-blas/libggml-blas.a -framework Accelerate $g/ggml-metal/libggml-metal.a $g/libggml-base.a -lm -framework Foundation -framework Metal -framework MetalKit
-$b/resident ../3d-composer-studio/.models/ggml-large-v3-turbo-q5_0.bin "$@" 2>.build/research/resident.log | tee .build/speech/resident"$*".tsv

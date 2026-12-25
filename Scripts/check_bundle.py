@@ -44,9 +44,9 @@ require(digest.encode() in binary, "Linked engine is out of date")
 # Strings of the window validation, StudioLab and LabSupport. The compiler splits literals
 # of fifteen bytes or fewer into instructions, so shorter ones would never be found here.
 for label in (
-    b"Orbita/Validation.swift", b".build/ui-captures", b".build/evidence/", b"Benchmarks/showcase.json",
+    b"Orbita/Validation.swift", b".build/ui-captures", b".build/evidence/",
     b"cache_read_input_tokens", b"cache_creation_input_tokens", b"Claude Sonnet",
-    b"google/gemini-helium", b"openai/gpt-6.2-sol",
+    b"google/gemini-helium",
 ):
     require(label not in binary, "Validation or lab code found in the application")
 assets = root / "Resources"

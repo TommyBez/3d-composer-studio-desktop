@@ -1,4 +1,0 @@
-Device rate 48000.0 pre-mute peak 0.82341164
-Tracks 8 blocks 1645 sizes [512] p50_ms 0.7171666666666667 p99_ms 0.9131666666666667 worst_ms 0.9492083333333333 above_period 0 pairs_with_sample_time 1644 discontinuities 0
-Device rate 48000.0 pre-mute peak 0.824
-Tracks 64 blocks 1590 sizes [512] p50_ms 3.169625 p99_ms 4.093958333333334 worst_ms 4.473166666666667 above_period 0 pairs_with_sample_time 1589 discontinuities 0

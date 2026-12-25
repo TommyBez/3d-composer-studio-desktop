@@ -1,9 +1,0 @@
-Bank: 557 Loaded 0.31761491298675537
-Tracks 8 notes [152, 47, 139, 96, 21, 47, 30, 37] time 16.271186440677965
-Loop 16.2711875 seconds. Rendered with warmup 0.283750057220459
-Stereo measurement -16.8 LUFS · -1.7 dBTP
-Target -14 LUFS -14.0 LUFS · -1.0 dBTP
-Real time 8 128 us: median 21.791 p99 37.041 peak 101.5 budget 2666.6666666666665 overruns 0 of 6101
-Real time 8 512 us: median 84.042 p99 124.625 peak 281.208 budget 10666.666666666666 overruns 0 of 1525
-Real time 32 512 us: median 318.25 p99 509.459 peak 946.209 budget 10666.666666666666 overruns 0 of 1525
-Real time 64 512 us: median 615.625 p99 943.625 peak 1363.209 budget 10666.666666666666 overruns 0 of 1525

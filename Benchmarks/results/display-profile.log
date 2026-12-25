@@ -1,8 +1,0 @@
-Engine 98de81632e5005855285f26e3cf6248d6a46932f409970a310a3f5a974ebeaf5
-Orbita Night Drive bank 557 frame {{91, 1117}, {1440, 900}}
-Timing Stage requested fps 75 occlusion 8194 draws 381 gpu 381 presentation callbacks 381 positive timestamps 381
-Stage (1440.0, 834.0) target 75 submitted 381 in 5.077070666666259 presented 381 fps 74.99126068124016 median_ms 13.334875002328772 p95_ms 13.334999999642605 worst_ms 13.335291663679527 gaps_above_1.5_periods 0
-Timing Console requested fps 75 occlusion 8194 draws 377 gpu 377 presentation callbacks 377 positive timestamps 377
-Console (1165.0, 580.0) target 75 submitted 377 in 5.029258333332109 presented 377 fps 74.99126119953152 median_ms 13.334875002328772 p95_ms 13.334999999642605 worst_ms 13.335083334823139 gaps_above_1.5_periods 0
-Timing Mixer requested fps 75 occlusion 8194 draws 330 gpu 330 presentation callbacks 330 positive timestamps 330
-Mixer (914.0, 580.0) target 75 submitted 330 in 5.029509791667806 presented 330 fps 65.61735354959008 median_ms 13.334875002328772 p95_ms 13.335041665413883 worst_ms 306.702416666667 gaps_above_1.5_periods 11

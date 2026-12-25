@@ -8,8 +8,6 @@ A music studio for macOS. Every object in the scene is tied to the score. Select
 
 Open [Orbita.app](dist/Orbita.app) from the `dist` folder and press **Space**. The first track is *Night Drive*. On later launches you return to your last session. Tracks, editor and side controls start closed, even when you reopen a project.
 
-To hear a real voice, open [Backlit](dist/Examples/Backlit.orbita) with **⌘O**. The vocal comes in on the first bar and returns, harmonized, on the fifth. Select *Hook* first, then *Harmony*, and press **S** on each to hear them together. The [original recording](Benchmarks/Fixtures/README.md) is included in the project. You can also [watch the video](dist/Examples/Backlit.mp4).
-
 To build a track from scratch, press **⌘N**, then **⌘K**. Try these three requests in order.
 
 > Create four bars of disco at 122 BPM. Two bars of Dm7, then Fmaj7 and G. Start with syncopated chords on the offbeat.
@@ -18,7 +16,7 @@ To build a track from scratch, press **⌘N**, then **⌘K**. Try these three re
 
 > Add an electric bass with ghost notes. Leave the first beat of the last bar empty.
 
-**⌘Z** undoes the change. To save a version, use **⌘S**. [After Hours](dist/Examples/After%20Hours.orbita) is an example built with eleven spoken commands and synthetic sung parts. In [Examples](dist/Examples/Examples.md) you'll find six editable projects with WAV and MIDI, three videos and three folders of separate tracks.
+**⌘Z** undoes the change. To save a version, use **⌘S**.
 
 ## Playing and recording
 
@@ -58,7 +56,7 @@ make app
 open dist/Orbita.app
 ```
 
-The ad hoc signature is meant for local use. External distribution requires a Developer ID signature and notarization. `make lint` also uses Clippy, rustfmt, swift-format, clang-format and ShellCheck. `make test` runs the Rust and Swift tests. `make verify` adds graphical and offline audio testing in a macOS session with a display and audio output. `make showcase` regenerates the examples without network access and keeps any previous copies in `dist`.
+The ad hoc signature is meant for local use. External distribution requires a Developer ID signature and notarization. `make lint` also uses Clippy, rustfmt, swift-format, clang-format and ShellCheck. `make test` runs the Rust and Swift tests. `make verify` adds graphical and offline audio testing in a macOS session with a display and audio output.
 
 - [Decisions on interaction, audio and graphics](docs/design-decisions.md)
 - [Measurements on the Mac, reproducibility and limits](docs/verification.md)

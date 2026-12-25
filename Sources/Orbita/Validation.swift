@@ -94,13 +94,6 @@
                 try await testRecording { name in try await shot(name) }
                 return
             }
-            #if DEBUG
-                if options.contains("--speech-check") {
-                    try await testSpeech()
-                    try await shot("Speech")
-                    return
-                }
-            #endif
             if options.contains("--validate") {
                 try await testControls(shot: { try await shot("Notes") })
                 try await shot("Controls")
@@ -287,71 +280,6 @@
             try verify(studio.layout.isBare, "Escape closes panels")
         }
     }
-
-    #if DEBUG
-        extension Application {
-            /// Synthetic requests are supplied by Benchmarks/rehearsal.py, never
-            /// system audio. Only --speech-check explicitly performs paid requests.
-            private func testSpeech() async throws {
-                studio.load(Session())
-                var audio = [Float]()
-                for index in [0, 1, 2] {
-                    let url = URL(fileURLWithPath: ".build/rehearsal/\(index).aiff")
-                    audio.append(contentsOf: try AudioInput.read(url))
-                    audio += Array(repeating: 0, count: 36_000)
-                }
-                let watch = Task { @MainActor [weak studio] in
-                    var maxQueued = 0
-                    while !Task.isCancelled {
-                        maxQueued = max(maxQueued, studio?.voice.queue.count ?? 0)
-                        try? await Task.sleep(for: .milliseconds(45))
-                    }
-                    return maxQueued
-                }
-                // Every request of the rehearsal changes the score once.
-                let first = studio.revision
-                var completed: UInt64 { studio.revision - first }
-                try await speak(audio)
-                for _ in 0..<650 {
-                    if completed >= 3 || studio.notice?.error == true { break }
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                watch.cancel()
-                let maxQueued = await watch.value
-                print("Completed", completed, "spoken edits")
-                print("Peak queue", maxQueued, "playing", studio.playing, "frame", studio.device?.frame ?? 0)
-                if let message = studio.notice, message.error { throw StudioError.message(message.title) }
-                guard completed == 3, studio.song.bpm == 122, studio.playing,
-                    studio.song.tracks.count == 2, studio.song.tracks[0].rotary > 0,
-                    studio.song.tracks[0].phaser > 0,
-                    studio.song.tracks[1].instrument.family == .basses, studio.voice.queue.isEmpty
-                else {
-                    throw StudioError.message("Unexpected result from simultaneous capture and composition.")
-                }
-                studio.voice.cancel()
-                guard !studio.voice.isActive && !studio.voice.continuous else {
-                    throw StudioError.message("Cancel should end all speech activity.")
-                }
-            }
-            /// Feeds a controlled signal through the microphone's speech detector at the speed of speech.
-            private func speak(_ fixture: [Float]) async throws {
-                studio.voice.open(.command, handsFree: true)
-                let detector = try SpeechActivity()
-                let start = Date()
-                for index in stride(from: 0, to: fixture.count, by: 960) {
-                    guard studio.voice.captureMode == .command else {
-                        throw StudioError.message("Listening stopped before the end of the fixture.")
-                    }
-                    let stop = min(index + 960, fixture.count)
-                    for packet in try detector.consume(Array(fixture[index..<stop])) {
-                        studio.voice.receive(.speech(packet))
-                    }
-                    try await Task.sleep(
-                        for: .seconds(max(0, Session.seconds(frames: stop) - Date().timeIntervalSince(start))))
-                }
-            }
-        }
-    #endif
 
     extension Application {
         func testFrames(_ stage: SkyView, captureLastStrip: () async throws -> Void) async throws {

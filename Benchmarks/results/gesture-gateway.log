@@ -1,4 +1,0 @@
-anthropic/claude-sonnet-5.6 0 PASS 1.3585309982299805 0.008566 ["gesture lead vibrato selected", "velocity lead 92 selected"]
-anthropic/claude-sonnet-5.6 1 PASS 0.9809269905090332 0.008746 ["gesture low slide 2 4"]
-google/gemini-helium 0 PASS 1.080253005027771 0.005415 ["gesture lead vibrato selected", "velocity lead 92 selected"]
-google/gemini-helium 1 PASS 1.1418050527572632 0.0054045 ["gesture low slide 2 4"]

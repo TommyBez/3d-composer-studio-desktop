@@ -6,11 +6,6 @@ package enum Evidence {
         .appendingPathComponent(".build/evidence", isDirectory: true)
 }
 
-package func readJSON<Value: Decodable>(_ path: String) throws -> Value {
-    try JSONDecoder().decode(Value.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-}
-
-/// The index formula matches the recorded results.
 package struct Percentiles {
     private let sorted: [Double]
     package init(_ values: [Double]) { sorted = values.sorted() }

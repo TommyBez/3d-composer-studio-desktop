@@ -9,48 +9,17 @@ import StageKit
             "StageLab",
             [
                 "still": { try still($0) },
-                "movie": { try await movie($0) },
                 "editing": { _ in try measureEditing() },
                 "engine": { _ in print(AudioDevice.engineDigest) },
             ], otherwise: { try still($0) })
     }
 
-    static func movie(_ arguments: [String]) async throws {
-        let uhd = arguments.contains("uhd")
-        let titles = arguments.filter { $0 != "uhd" }
-        let featured = try ShowcaseSong.all().filter { $0.feature != nil }
-        guard titles.allSatisfy({ title in featured.contains { $0.title == title } }) else {
-            throw StudioError.message("Choose from " + featured.map(\.title).joined(separator: ", ") + ".")
-        }
-        let bank = try SoundBank()
-        for song in featured where titles.isEmpty || titles.contains(song.title) {
-            var lens = Lens()
-            guard let mode = Lens.Mode.allCases.first(where: { $0.label == song.feature?.light }) else {
-                throw StudioError.message("Unknown light for \(song.title).")
-            }
-            lens.mode = mode
-            let score = try song.session()
-            let audio = try Bounce.render(score, bank: bank, clips: score.prepareClips())
-            let file = Evidence.folder.appendingPathComponent(score.title + (uhd ? " 4K" : "") + ".mp4")
-            let width = uhd ? 3840 : 1920
-            let start = Date()
-            try await OutputFile.replacing(file) { [lens] temp in
-                try await Movie.render(score: score, audio: audio, lens: lens, to: temp, width: width, fps: 60)
-            }
-            print(
-                "Rendered", file.lastPathComponent, width, "60 fps", audio.duration, "s in",
-                Date().timeIntervalSince(start), "s")
-        }
-    }
-
-    /// Arguments in any order: a song or starter by name, or `empty`; a light; `matte`; `quiet`;
+    /// Arguments in any order: a starter by name, or `empty`; a light; `matte`; `quiet`;
     /// and up to four numbers for width, height, frames and tracks.
     static func still(_ arguments: [String]) throws {
         let words = Set(arguments.map { $0.lowercased() })
         var score = words.contains("empty") ? Session() : Sessions.opening
-        if let song = try ShowcaseSong.all().first(where: { words.contains($0.title.lowercased()) }) {
-            score = try song.session()
-        } else if let starter = Starter.all.first(where: { words.contains($0.name.lowercased()) }) {
+        if let starter = Starter.all.first(where: { words.contains($0.name.lowercased()) }) {
             score = starter.song
         }
         var lens = Lens()
