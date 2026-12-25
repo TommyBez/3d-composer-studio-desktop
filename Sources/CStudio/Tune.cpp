@@ -1,6 +1,6 @@
 // Small pitch corrections using pitch-synchronous overlap-add. The singer's
 // original signal remains untouched in unvoiced regions, including consonants.
-// Algorithm references in docs/strumenti.md.
+// Algorithm references in docs/design-decisions.md.
 #include "Studio.h"
 #include "Voice.h"
 #include <algorithm>
