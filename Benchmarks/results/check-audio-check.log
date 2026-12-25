@@ -1,7 +1,0 @@
-Engine 98de81632e5005855285f26e3cf6248d6a46932f409970a310a3f5a974ebeaf5
-Orbita Night Drive bank 557 frame {{91, 1117}, {1440, 900}}
-Captured Stage 1440 900 live frames 17
-Captured Vocal 1440 900 live frames 112
-Captured Extract 1440 900 live frames 123
-Validated frame count-in, tempo protection, selection change, pause and byte-exact last take recovery.
-Validated import, clip gain -10.0 dB, voice processing, faders, 120 to 94 BPM, original audio, eight notes and attacks, undo, redo, saved project and closed panels after recovery.

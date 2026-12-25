@@ -8,7 +8,7 @@ A music studio for macOS. Every object in the scene is tied to the score. Select
 
 Open [Orbita.app](dist/Orbita.app) from the `dist` folder and press **Space**. The first track is *Night Drive*. On later launches you return to your last session. Tracks, editor and side controls start closed, even when you reopen a project.
 
-To hear a real voice, open [Backlit](dist/Examples/Backlit.orbita) with **⌘O**. The vocal comes in on the first bar and returns, harmonized, on the fifth. Select *Hook* first, then *Harmony*, and press **S** on each to hear them together. The [original recording](Benchmarks/Fixtures/README.md) is included in the project. You can also [watch the video](dist/Examples/Backlit.mp4).
+To hear a real voice, open [Backlit](dist/Examples/Backlit.orbita) with **⌘O**. The vocal comes in on the first bar and returns, harmonized, on the fifth. Select *Hook* first, then *Harmony*, and press **S** on each to hear them together. You can also [watch the video](dist/Examples/Backlit.mp4).
 
 To build a track from scratch, press **⌘N**, then **⌘K**. Try these three requests in order.
 

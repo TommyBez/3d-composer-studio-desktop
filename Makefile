@@ -16,9 +16,9 @@ test: engine
 lint:
 	cargo fmt --manifest-path Engine/Cargo.toml --check
 	cargo clippy --locked --manifest-path Engine/Cargo.toml --all-targets -- -D warnings
-	xcrun swift-format lint --strict --recursive Sources/Music Sources/Orbita Sources/StageKit Sources/LabSupport Sources/StudioLab Sources/StageLab Tests Package.swift Benchmarks/Parakeet Scripts/Icon.swift
+	xcrun swift-format lint --strict --recursive Sources/Music Sources/Orbita Sources/StageKit Sources/LabSupport Sources/StudioLab Sources/StageLab Tests Package.swift Scripts/Icon.swift
 	xcrun clang-format --dry-run --Werror Sources/CStudio/{Voice,Tune}.cpp Sources/CStudio/include/*.h
-	shellcheck Scripts/{engine,build-app,build-checks,build-lab,bundling,check-windows,prepare-models,showcase,swift-local} Benchmarks/whisper-resident
+	shellcheck Scripts/{engine,build-app,build-checks,build-lab,bundling,check-windows,prepare-models,showcase,swift-local}
 
 lab:
 	Scripts/build-lab

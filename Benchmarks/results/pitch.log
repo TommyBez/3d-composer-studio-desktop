@@ -1,4 +1,0 @@
-Development tracks 22 frames 27684 both voiced 18710 gate differences 0
-Absolute cents for voiced frames at percentiles [ 50.   95.   99.   99.9 100. ] [2.0e-05 1.0e-04 2.1e-04 5.9e-04 1.9e-03]
-Median confidence difference 5.960464477539063e-08
-Averages RPA OA VR VFA, first WORLD then SwiftF0, then compute times 0.8951 0.7844 0.9899 0.4372 0.9625 0.9328 0.9812 0.1346 0.0948 0.1265
