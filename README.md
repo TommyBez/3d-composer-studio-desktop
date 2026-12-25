@@ -1,67 +1,69 @@
 # Orbita
 
-Uno studio musicale per macOS. Ogni oggetto nella scena è legato alla partitura. Selezionalo per ascoltare la parte da sola, aprila con un doppio clic e cambia le note durante la riproduzione.
+A music studio for macOS. Every object in the scene is tied to the score. Select it to hear its part on its own, double-click to open it, and change the notes during playback.
 
-![Night Drive all'apertura di Orbita](docs/Stage.png)
+![Night Drive when Orbita opens](docs/Stage.png)
 
-## Prima sessione
+## First session
 
-Apri [Orbita.app](dist/Orbita.app) dalla cartella `dist` e premi **Spazio**. Il primo brano è *Night Drive*. Agli avvii successivi ritrovi l'ultima sessione. Tracce, editor e controlli laterali partono chiusi anche quando riapri un progetto.
+Open [Orbita.app](dist/Orbita.app) from the `dist` folder and press **Space**. The first track is *Night Drive*. On later launches you return to your last session. Tracks, editor and side controls start closed, even when you reopen a project.
 
-Per ascoltare una voce reale apri [Backlit](dist/Examples/Backlit.orbita) con **⌘O**. La voce entra nella prima battuta e ritorna armonizzata nella quinta. Seleziona prima *Hook*, poi *Harmony*, e premi **S** su ciascuna per sentirle insieme. La [registrazione originale](Benchmarks/Fixtures/README.md) è inclusa nel progetto. Puoi anche [guardare il video](dist/Examples/Backlit.mp4).
+To hear a real voice, open [Backlit](dist/Examples/Backlit.orbita) with **⌘O**. The vocal comes in on the first bar and returns, harmonized, on the fifth. Select *Hook* first, then *Harmony*, and press **S** on each to hear them together. The [original recording](Benchmarks/Fixtures/README.md) is included in the project. You can also [watch the video](dist/Examples/Backlit.mp4).
 
-Per costruire un brano da zero premi **⌘N**, poi **⌘K**. Prova queste tre richieste in sequenza.
+To build a track from scratch, press **⌘N**, then **⌘K**. Try these three requests in order.
 
-> Crea quattro battute disco a 122 BPM. Due battute di Dm7, poi Fmaj7 e G. Inizia con accordi sincopati sul levare.
+> Create four bars of disco at 122 BPM. Two bars of Dm7, then Fmaj7 and G. Start with syncopated chords on the offbeat.
 
 > Keep every note. Switch the chords to a rotary organ with a subtle phaser.
 
-> Aggiungi un basso elettrico con note fantasma. Lascia libero il primo movimento dell'ultima battuta.
+> Add an electric bass with ghost notes. Leave the first beat of the last bar empty.
 
-**⌘Z** annulla l'intervento. Per salvare una versione usa **⌘S**. [After Hours](dist/Examples/After%20Hours.orbita) è un esempio costruito con undici comandi parlati e parti cantate sintetiche. In [Examples](dist/Examples/Examples.md) trovi sei progetti modificabili con WAV e MIDI, tre video e tre cartelle di tracce separate.
+**⌘Z** undoes the change. To save a version, use **⌘S**. [After Hours](dist/Examples/After%20Hours.orbita) is an example built with eleven spoken commands and synthetic sung parts. In [Examples](dist/Examples/Examples.md) you'll find six editable projects with WAV and MIDI, three videos and three folders of separate tracks.
 
-## Suonare e registrare
+## Playing and recording
 
-| Azione | Comando |
+| Action | Command |
 | --- | --- |
-| Avvia, metti in pausa, ferma e torna all'inizio | Spazio, Spazio, ⇧Spazio |
-| Seleziona una parte, apri le note | Clic, doppio clic |
-| Mostra tracce, editor, controlli della traccia | T, E, I |
-| Apri arrangiamento, piano roll, mixer | 1, 2, 3 |
-| Isola o silenzia una parte | S, M |
-| Aggiungi uno strumento, modifica accordi e lunghezza | ⌘T, ⌘J |
-| Apri gli esempi | ⇧⌘O |
-| Scrivi, detta, avvia comandi vocali continui | ⌘K, V, ⇧V |
-| Registra audio, canto o MIDI | R |
-| Nascondi i controlli, apri la proiezione | F, ⇧⌘P |
-| Interrompi l'azione o chiudi i pannelli | Esc |
-| Esporta, apri la guida | ⌘E, ⌘/ |
+| Start, pause, stop and return to the beginning | Space, Space, ⇧Space |
+| Select a part, open its notes | Click, double-click |
+| Show tracks, editor, track controls | T, E, I |
+| Open arrangement, piano roll, mixer | 1, 2, 3 |
+| Solo or mute a part | S, M |
+| Add an instrument, edit chords and length | ⌘T, ⌘J |
+| Open the examples | ⇧⌘O |
+| Type, dictate, start continuous voice commands | ⌘K, V, ⇧V |
+| Record audio, singing or MIDI | R |
+| Hide the controls, open the projection | F, ⇧⌘P |
+| Stop the current action or close panels | Esc |
+| Export, open the guide | ⌘E, ⌘/ |
 
-**Per cantare**, usa le cuffie. Premi **R**, scegli *Sing a melody*, *Sing a rhythm* o *Sing a bass line* e aspetta una battuta di conteggio. Le note rimangono modificabili. *Add last take as audio* recupera la registrazione finché rimani nello stesso progetto e non ne fai un'altra. *Record vocals* conserva l'audio originale insieme ai parametri degli effetti. Per usare un file esistente scegli *File → Import Audio* oppure *File → Extract MIDI from Audio*. I risultati migliori si ottengono con una voce isolata e una sola nota per volta.
+**To sing**, use headphones. Press **R**, choose *Sing a melody*, *Sing a rhythm* or *Sing a bass line* and wait for a one-bar count-in. The notes remain editable. *Add last take as audio* recovers the recording as long as you stay in the same project and don't make another one. *Record vocals* keeps the original audio along with the effect settings. To use an existing file, choose *File → Import Audio* or *File → Extract MIDI from Audio*. The best results come from an isolated voice singing one note at a time.
 
-**Per esportare**, *Keep mix* mantiene i livelli impostati. Per ricostruire il mix in un'altra DAW importa tutti gli stem, incluso *Shared FX*, allineati allo stesso punto, senza ulteriori effetti e con guadagno unitario. Un file MIDI contiene eventi musicali. Per conservare suoni, effetti, registrazioni e curve salva anche il progetto `.orbita`.
+**To export**, *Keep mix* preserves the levels you set. To rebuild the mix in another DAW, import all the stems, including *Shared FX*, aligned to the same start point, with no additional effects and at unity gain. A MIDI file contains musical events. To keep sounds, effects, recordings and curves, save the `.orbita` project as well.
 
-![Editor delle note e controlli della traccia](docs/Piano.png)
+![Note editor and track controls](docs/Piano.png)
 
-## Dati e connessione
+## Data and connectivity
 
-L'interfaccia è in inglese. I comandi scritti e parlati funzionano in italiano e inglese. **Record**, strumenti, MIDI, editor, riproduzione ed esportazioni funzionano sul Mac. *Voice Command* e *Hands-Free Commands* inviano le frasi rilevate al servizio di trascrizione, compreso l'eventuale suono di fondo. Per comporre, il servizio riceve la richiesta e il contesto musicale, inclusi nomi delle tracce, note e mix. L'audio di *Record* resta locale. Spegni l'ascolto dei comandi prima di parlare in privato. Le richieste ai servizi online consumano credito.
+The interface is in English. Typed and spoken commands work in Italian and English. **Record**, instruments, MIDI, editor, playback and exports all run on the Mac. *Voice Command* and *Hands-Free Commands* send the detected phrases to the transcription service, including any background sound. To compose, the service receives the request and the musical context, including track names, notes and mix. Audio from *Record* stays local. Turn off command listening before speaking in private. Requests to online services use up credit.
 
-La build in `dist` riconosce `AI_GATEWAY_API_KEY` impostata nell'ambiente o nel file `.env.local` alla radice del progetto. Se sposti l'app, puoi inserire la chiave in *Settings* e salvarla nel Portachiavi. La chiave rimane fuori dal pacchetto. Il ripristino automatico usa `~/Library/Application Support/Orbita Studio/Last Session.orbita`. Per archiviare un brano o una registrazione salva una copia con nome.
+The build in `dist` recognizes `AI_GATEWAY_API_KEY` set in the environment or in the `.env.local` file at the project root. If you move the app, you can enter the key in *Settings* and save it to the Keychain. The key stays outside the app bundle. Automatic restore uses `~/Library/Application Support/Orbita Studio/Last Session.orbita`. To archive a track or a recording, save a named copy.
 
-## Compilare e verificare
+## Building and verifying
 
-Build per Apple Silicon con destinazione macOS 15 o successivo. Verificata sul Mac M5 con macOS 27.2.1, Xcode 26.2, Swift 6.2.3 e Rust 1.93. Per compilare servono Xcode selezionato, gli strumenti a riga di comando, Cargo e Python 3. Gli strumenti musicali e i modelli locali sono già nel repository.
+Build for Apple Silicon, targeting macOS 15 or later. Verified on an M5 Mac with macOS 27.2.1, Xcode 26.2, Swift 6.2.3 and Rust 1.93. Building requires a selected Xcode, the command line tools, Cargo and Python 3. The instruments and local models are already in the repository.
 
 ```sh
 make app
 open dist/Orbita.app
 ```
 
-La firma ad hoc è destinata all'uso locale. Per la distribuzione esterna servono firma Developer ID e notarizzazione. `make lint` usa anche Clippy, rustfmt, swift-format, clang-format e ShellCheck. `make test` esegue i test Rust e Swift. `make verify` aggiunge il collaudo grafico e audio offline in una sessione macOS con display e uscita audio. `make showcase` rigenera gli esempi senza rete e conserva le eventuali copie precedenti in `dist`.
+The ad hoc signature is meant for local use. External distribution requires a Developer ID signature and notarization. `make lint` also uses Clippy, rustfmt, swift-format, clang-format and ShellCheck. `make test` runs the Rust and Swift tests. `make verify` adds graphical and offline audio testing in a macOS session with a display and audio output. `make showcase` regenerates the examples without network access and keeps any previous copies in `dist`.
 
-- [Decisioni su interazione, audio e grafica](docs/strumenti.md)
-- [Misure sul Mac, riproducibilità e limiti](docs/verifica.md)
-- [Scelta dei modelli, confronto di costi e latenza](docs/modelli.md)
-- [Studio iniziale delle tecnologie desktop](docs/ricerca-desktop.md)
-- [Crediti e licenze](Resources/Licenses/Attribution.txt)
+The linked documents are in Italian.
+
+- [Decisions on interaction, audio and graphics](docs/strumenti.md)
+- [Measurements on the Mac, reproducibility and limits](docs/verifica.md)
+- [Model selection, cost and latency comparison](docs/modelli.md)
+- [Initial study of desktop technologies](docs/ricerca-desktop.md)
+- [Credits and licenses](Resources/Licenses/Attribution.txt)
