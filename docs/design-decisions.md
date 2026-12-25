@@ -1,6 +1,6 @@
 # Choices for Orbita on the Mac
 
-The goal of the demo is to be able to ask for a chord progression, hear it right away, change its timbre while keeping the notes, and sing over it. To preserve that relationship between gesture and sound, I chose a single score shared by the scene, instruments, voice, editor and exports. The [tests on the Mac](verifica.md) document what holds up under this choice.
+The goal of the demo is to be able to ask for a chord progression, hear it right away, change its timbre while keeping the notes, and sing over it. To preserve that relationship between gesture and sound, I chose a single score shared by the scene, instruments, voice, editor and exports. The [tests on the Mac](verification.md) document what holds up under this choice.
 
 ## The score drives the interface
 
@@ -8,7 +8,7 @@ I used AppKit for windows, shortcuts, projection and system panels. SwiftUI comp
 
 The [session](../Sources/Music/Score.swift) holds the actual parts, with notes, articulation, tempo, chords, mix and recordings. The scene reuses the identities of the parts, follows audio time and draws different objects for each family. A part's color appears again in the mixer, the piano roll and the scene. Recordings have a profile derived from their samples. The input indicator also shows [real peaks](../Sources/Music/InputMeter.swift) over 32 ms windows.
 
-Composition accepts free-form sentences in Italian and English. The genre starting points are optional. The service produces [structured edits](../Sources/Music/Edits.swift), applied to a copy of the track. Before publishing them, the program validates the whole set and checks for conflicts with changes made while waiting. The operations remain undoable. Prices and performance inform the [technical comparison](modelli.md). The product has a single composition and dictation configuration. The tools that measure the service are compiled separately.
+Composition accepts free-form sentences in Italian and English. The genre starting points are optional. The service produces [structured edits](../Sources/Music/Edits.swift), applied to a copy of the track. Before publishing them, the program validates the whole set and checks for conflicts with changes made while waiting. The operations remain undoable. Prices and performance inform the [technical comparison](models.md). The product has a single composition and dictation configuration. The tools that measure the service are compiled separately.
 
 ## Audio and timbres
 

@@ -1,6 +1,6 @@
 # 3D Composer Studio Desktop · Choosing the engine for the Mac
 
-> Preliminary study. For the version actually built I kept Swift, AppKit, Metal and Core Audio. I brought the web app's Rust DSP into a native library and reserved C++ for vocal processing. [Final decisions](strumenti.md) and [tests on the Mac](verifica.md) distinguish the features present from the research proposals.
+> Preliminary study. For the version actually built I kept Swift, AppKit, Metal and Core Audio. I brought the web app's Rust DSP into a native library and reserved C++ for vocal processing. [Final decisions](design-decisions.md) and [tests on the Mac](verification.md) distinguish the features present from the research proposals.
 
 Research from 24 December 2026. **For the first macOS version I propose** Swift and SwiftUI for document, library and inspectors, AppKit for work surface events, MetalKit and Metal for the editor, AVAudioEngine on top of Core Audio for the graph and output, C++ for sequencer, sampler and DSP. The editor reads audio time. Tracks are identified by stable IDs and grow with the project. 32 is the first load to pass, 64 the second.
 

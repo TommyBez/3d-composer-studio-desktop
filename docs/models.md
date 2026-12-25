@@ -4,7 +4,7 @@ Measurements from 24 December 2026 on the M5 development Mac, with a Vercel AI G
 
 ## The choice for Orbita
 
-**Sonnet 5.6 via Messages for the score and Gemini Transcribe Live 1 for dictation.** The local signal analysis models are [Silero VAD](https://github.com/snakers4/silero-vad/releases/tag/v6.3) and [SwiftF0](https://github.com/lars76/swift-f0). The voice of a performance, the instruments, synthesis and mixing stay on the Mac. For the comparison with singers' recordings, see the [audio verification](verifica.md).
+**Sonnet 5.6 via Messages for the score and Gemini Transcribe Live 1 for dictation.** The local signal analysis models are [Silero VAD](https://github.com/snakers4/silero-vad/releases/tag/v6.3) and [SwiftF0](https://github.com/lars76/swift-f0). The voice of a performance, the instruments, synthesis and mixing stay on the Mac. For the comparison with singers' recordings, see the [audio verification](verification.md).
 
 ## What the model must be able to do
 

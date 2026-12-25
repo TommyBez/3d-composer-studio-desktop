@@ -60,8 +60,8 @@ open dist/Orbita.app
 
 The ad hoc signature is meant for local use. External distribution requires a Developer ID signature and notarization. `make lint` also uses Clippy, rustfmt, swift-format, clang-format and ShellCheck. `make test` runs the Rust and Swift tests. `make verify` adds graphical and offline audio testing in a macOS session with a display and audio output. `make showcase` regenerates the examples without network access and keeps any previous copies in `dist`.
 
-- [Decisions on interaction, audio and graphics](docs/strumenti.md)
-- [Measurements on the Mac, reproducibility and limits](docs/verifica.md)
-- [Model selection, cost and latency comparison](docs/modelli.md)
-- [Initial study of desktop technologies](docs/ricerca-desktop.md)
+- [Decisions on interaction, audio and graphics](docs/design-decisions.md)
+- [Measurements on the Mac, reproducibility and limits](docs/verification.md)
+- [Model selection, cost and latency comparison](docs/models.md)
+- [Initial study of desktop technologies](docs/desktop-research.md)
 - [Credits and licenses](Resources/Licenses/Attribution.txt)
