@@ -32,19 +32,6 @@ extension Lab {
             }
         }
     }
-
-    /// Clean speech, speech over music, and music alone.
-    static func stream() async throws {
-        struct Phrase: Decodable { let phrase: String }
-        let phrases: [Phrase] = try readJSON("Benchmarks/speech.json")
-        for i in [3, 12, 16] {
-            let (text, tail) = try await spoken(Data(contentsOf: URL(fileURLWithPath: ".build/speech/\(i).16000")))
-            print("Streaming", i, text, tail)
-            guard phrases[i].phrase.isEmpty == text.isEmpty else {
-                throw StudioError.message("Unexpected voice response.")
-            }
-        }
-    }
 }
 
 extension Lab {
@@ -143,18 +130,4 @@ extension Lab {
         return try JSONSerialization.data(withJSONObject: body)
     }
 
-    /// Print what the app would send for each comparison case. compose.mjs puts its own models in.
-    static func printRequests() throws {
-        let wording = try BenchmarkCase.requests()
-        var requests = [String: Any]()
-        for test in BenchmarkCase.all {
-            requests[test.id] = try JSONSerialization.jsonObject(
-                with: chatBody(
-                    wording[test.id]!, score: test.setup.session(), selected: test.setup.selected,
-                    previous: test.setup.previous, model: .production))
-        }
-        let data = try JSONSerialization.data(
-            withJSONObject: ["catalog": Gateway.catalog, "requests": requests], options: .sortedKeys)
-        print(String(decoding: data, as: UTF8.self))
-    }
 }

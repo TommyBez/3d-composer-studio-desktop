@@ -6,10 +6,8 @@ struct ComposerModel: Sendable {
 
     static let production = ComposerModel(id: Gateway.composerID, name: "Claude Sonnet 5.6", effort: Gateway.effort)
     static let helium = ComposerModel(id: "google/gemini-helium", name: "Gemini Helium", effort: "minimal")
-    static let sol = ComposerModel(id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", effort: "low")
 }
 
-/// Recorded results store these keys beside the answer.
 struct Usage: Codable, Sendable {
     let seconds: Double
     let cost: Double?
@@ -60,12 +58,4 @@ extension Gateway {
                 output: usage["output_tokens"] as? Int ?? 0))
     }
 
-    static func propose(
-        _ text: String, score: Session, selected: String?, previous: String?,
-        selection: Set<UUID> = []
-    ) async throws -> Proposal {
-        let body = try messageBody(text, score: score, selected: selected, previous: previous, selection: selection)
-        let (data, seconds) = try await timed { try await post(body) }
-        return try proposal(from: data, seconds: seconds)
-    }
 }

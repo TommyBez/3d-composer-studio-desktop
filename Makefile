@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := app
 .NOTPARALLEL:
-.PHONY: app test engine lab checks verify showcase lint bank icon
+.PHONY: app test engine lab checks verify lint bank icon
 
 app:
 	Scripts/build-app
@@ -18,7 +18,7 @@ lint:
 	cargo clippy --locked --manifest-path Engine/Cargo.toml --all-targets -- -D warnings
 	xcrun swift-format lint --strict --recursive Sources/Music Sources/Orbita Sources/StageKit Sources/LabSupport Sources/StudioLab Sources/StageLab Tests Package.swift Scripts/Icon.swift
 	xcrun clang-format --dry-run --Werror Sources/CStudio/{Voice,Tune}.cpp Sources/CStudio/include/*.h
-	shellcheck Scripts/{engine,build-app,build-checks,build-lab,bundling,check-windows,prepare-models,showcase,swift-local}
+	shellcheck Scripts/{engine,build-app,build-checks,build-lab,bundling,check-windows,prepare-models,swift-local}
 
 lab:
 	Scripts/build-lab
@@ -28,13 +28,7 @@ checks: app lab
 
 verify: test app checks
 	Scripts/check-windows
-	.build/release/StudioLab replay
-	.build/release/StudioLab session-cached-replay
-	.build/release/StudioLab quality-replay
 	.build/release/StageLab editing
-
-showcase: lab
-	Scripts/showcase
 
 # These replace committed assets. bank downloads the pinned source samples.
 bank:

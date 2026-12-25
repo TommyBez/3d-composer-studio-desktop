@@ -5,12 +5,6 @@ import Music
 extension Lab {
     static func checkStems() throws {
         let bank = try SoundBank()
-        for entry in try ShowcaseSong.all() {
-            guard let feature = entry.feature else { continue }
-            let count = try checkStems(entry.session(), bank: bank, folder: entry.title + " Stems")
-            guard count == feature.stems else { throw StudioError.message("Stem count mismatch") }
-        }
-
         var loud = Sessions.opening
         loud.tracks[1].mute = true
         loud.master = 1
@@ -26,16 +20,12 @@ extension Lab {
             dry.tracks[i].delay = 0
         }
         try checkStems(dry, bank: bank, wet: false, folder: "Stems-2")
-
-        let sung = try ShowcaseSong.all().first { $0.takes > 0 }!
-        try checkStems(sung.session(), bank: bank, seamless: false, folder: "Stems-3")
     }
 
-    @discardableResult
     private static func checkStems(
         _ score: Session, bank: SoundBank, loops: Int = 1, seamless: Bool = true, wet: Bool = true,
         folder name: String
-    ) throws -> Int {
+    ) throws {
         let folder = Evidence.folder.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let clips = try score.prepareClips()
@@ -95,6 +85,5 @@ extension Lab {
         guard !urls.contains(where: { url in muted.contains { url.lastPathComponent.contains($0) } }) else {
             throw StudioError.message("A muted track leaked into the export.")
         }
-        return urls.count
     }
 }
